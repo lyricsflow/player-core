@@ -271,7 +271,9 @@ function createMiniPlayer() {
             contextIsolation: true,
             webSecurity: true,
             allowRunningInsecureContent: false,
-            preload: path.join(__dirname, 'preload.cjs')
+            preload: process.defaultApp
+              ? path.join(__dirname, 'preload.cjs')
+              : path.join(__dirname, '..', 'preload', 'preload.cjs')
         }
     });
     miniPlayerWindow.loadURL('app://app/mini-player.html');
@@ -368,7 +370,9 @@ function createWindow() {
             webSecurity: true,
             allowRunningInsecureContent: false,
             backgroundThrottling: false,
-            preload: path.join(__dirname, 'preload.cjs')
+            preload: process.defaultApp
+              ? path.join(__dirname, 'preload.cjs')
+              : path.join(__dirname, '..', 'preload', 'preload.cjs')
         }
     };
     if (isMac) {

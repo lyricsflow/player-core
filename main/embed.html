@@ -9,11 +9,55 @@
   <link rel="icon" type="image/x-icon" href="/favicon.ico" />
   <meta property="og:site_name" content="LyricsFlow">
   <meta property="og:title" content="LyricsFlow">
-  <meta property="og:description" content="Listen on LyricsFlow">
+  <meta property="og:description" content="Listen with synchronized lyrics on LyricsFlow">
   <meta property="og:type" content="music.song">
+  <meta property="og:url" content="https://trylyricsflow.com/embed/">
   <meta property="og:image" content="https://trylyricsflow.com/images/banner.png">
-  <meta name="theme-color" content="#1f1f1f">
-  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#fa2d48">
+  <meta name="twitter:card" content="player">
+  <meta name="twitter:title" content="LyricsFlow">
+  <meta name="twitter:description" content="Listen with synchronized lyrics on LyricsFlow">
+  <meta name="twitter:image" content="https://trylyricsflow.com/images/banner.png">
+  <meta name="twitter:player" content="https://trylyricsflow.com/embed/">
+  <meta name="twitter:player:width" content="480">
+  <meta name="twitter:player:height" content="175">
+  <script>
+    // Dynamically update embed meta tags & restore clean /embed/... URL on GitHub Pages
+    (function () {
+      try {
+        var params = new URLSearchParams(window.location.search);
+        var pathParam = params.get('path') || '';
+        var cleanPath = pathParam ? '/embed/' + pathParam.replace(/^\/+/, '') : window.location.pathname;
+        var isSongOrAlbum = /^\/embed\/(song|album)\//.test(cleanPath);
+        var fullEmbedUrl = 'https://trylyricsflow.com' + cleanPath;
+        if (pathParam && window.history && window.history.replaceState) {
+          window.history.replaceState(null, '', cleanPath + window.location.hash);
+        }
+        var setMeta = function (attr, key, val) {
+          var el = document.querySelector('meta[' + attr + '="' + key + '"]');
+          if (!el) {
+            el = document.createElement('meta');
+            el.setAttribute(attr, key);
+            document.head.appendChild(el);
+          }
+          el.setAttribute('content', val);
+        };
+        if (isSongOrAlbum) {
+          var isAlbum = /^\/embed\/album\//.test(cleanPath);
+          setMeta('property', 'og:type', isAlbum ? 'music.album' : 'music.song');
+          setMeta('property', 'og:url', fullEmbedUrl);
+          setMeta('name', 'twitter:card', 'player');
+          setMeta('name', 'twitter:player', fullEmbedUrl);
+          setMeta('name', 'twitter:player:height', isAlbum ? '450' : '175');
+        } else {
+          setMeta('name', 'twitter:card', 'summary_large_image');
+        }
+        if (params.get('theme') === 'light') {
+          document.documentElement.setAttribute('data-embed-theme', 'light');
+        }
+      } catch (_) {}
+    })();
+  </script>
   <style>
     :root {
       --bg: #1c1c1e;

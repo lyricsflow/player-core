@@ -611,3 +611,95 @@ html {
 html[data-ui-style] body {
   zoom: var(--lf-ui-scale, 1);
 }
+
+
+/* ══════════════════════════════════════════════════
+   yourLyrics SF Pro Display & SF Arabic UI Fonts
+   ══════════════════════════════════════════════════ */
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("/fonts/SF-Pro-Display-Regular.otf") format("opentype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("/fonts/SF-Pro-Display-Medium.otf") format("opentype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("/fonts/SF-Pro-Display-Semibold.otf") format("opentype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("/fonts/SF-Pro-Display-Bold.otf") format("opentype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("/fonts/SF-Pro-Display-Heavy.otf") format("opentype");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SF Arabic";
+  src: url("/fonts/SF-Arabic.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "SF Arabic Rounded";
+  src: url("/fonts/SF-Arabic-Rounded.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --lf-font-ui: "SF Pro Display", "SF Arabic", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --z-base: 1;
+  --z-sticky: 20;
+  --z-sidebar: 40;
+  --z-player: 80;
+  --z-modal: 120;
+  --z-toast: 200;
+}
+
+html, body, button, input, select, textarea {
+  font-family: var(--lf-font-ui) !important;
+}
+
+/* WCAG AAA Focus-Visible Outlines (Item 28) */
+:focus-visible {
+  outline: 2px solid #fa2d48;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Off-screen shelf rendering optimization (Item 170) */
+.am-new-shelf,
+.am-search-section {
+  content-visibility: auto;
+  contain-intrinsic-size: 320px;
+}

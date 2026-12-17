@@ -15,7 +15,7 @@ import { initAutoUpdater, checkForUpdates, quitAndInstall } from './updater.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const MAIN_DIR = path.resolve(__dirname, '../../main');
+const MAIN_DIR = path.join(app.getAppPath(), 'main');
 const APP_ICON_PATH = fs.existsSync(path.join(MAIN_DIR, 'icon.ico'))
   ? path.join(MAIN_DIR, 'icon.ico')
   : (fs.existsSync(path.join(MAIN_DIR, 'icon.png'))

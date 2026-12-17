@@ -946,10 +946,22 @@ document.addEventListener('DOMContentLoaded', () => {
       else btn.classList.remove('am-mob-active');
     });
 
-    // Hide all pages, show target page
-    pages.forEach(p => p.classList.remove('active'));
-    const targetPage = document.getElementById(`page-${pageId}`);
-    if (targetPage) targetPage.classList.add('active');
+    // Hide all pages, show target page (with View Transitions API #27)
+    const applyPageSwap = () => {
+      pages.forEach(p => p.classList.remove('active'));
+      const targetPage = document.getElementById(`page-${pageId}`);
+      if (targetPage) targetPage.classList.add('active');
+    };
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (typeof document.startViewTransition === 'function' && !prefersReduced && !options.skipTransition) {
+      try {
+        document.startViewTransition(applyPageSwap);
+      } catch (_) {
+        applyPageSwap();
+      }
+    } else {
+      applyPageSwap();
+    }
 
     // Sync URL slug for top-level pages
     if (!options.skipUrlSync) {
@@ -2442,25 +2454,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // ── "New" Page (Apple Music Editorial Groupings / Releases) ──
+  // ── "New" Page (Apple Music /kz/new 1:1 Editorial Layout) ──
   async function renderNewPage() {
     const pageNew = document.getElementById('page-new');
     if (!pageNew) return;
 
     pageNew.innerHTML = `
-      <div class="am-hero">
-        <div class="am-hero-icon" style="background: linear-gradient(135deg, #fa586a 0%, #d9384a 100%);">
-          <svg viewBox="0 0 24 24" fill="currentColor">
-            <path d="M4 4h7v7H4V4zm9 0h7v7h-7V4zm-9 9h7v7H4v-7zm9 0h7v7h-7v-7z"/>
-          </svg>
+      <div class="am-new-page">
+        <header class="am-new-header">
+          <h1 class="am-new-title">New</h1>
+        </header>
+        <div id="new-page-content" class="am-new-content">
+          <div class="am-loading-msg">${t('loading')}</div>
         </div>
-        <div class="am-hero-text">
-          <h1 class="am-hero-title">New</h1>
-          <p class="am-hero-subtitle">Discover the latest releases and editorial selections.</p>
-        </div>
-      </div>
-      <div id="new-page-content" style="padding-bottom: 60px;">
-        <div class="am-loading-msg">${t('loading')}</div>
       </div>
     `;
 
@@ -2477,15 +2483,20 @@ document.addEventListener('DOMContentLoaded', () => {
       const tab = resources['editorial-elements']?.['default'] || {};
       const sectionRefs = tab.relationships?.children?.data || [];
 
-      // Extract valid section elements that have contents
-      const sections = sectionRefs.map(ref => {
+      const sections = sectionRefs.map((ref, idx) => {
         const sec = resources['editorial-elements']?.[ref.id];
         if (!sec) return null;
         const attrs = sec.attributes || {};
         const title = attrs.name || attrs.title || '';
         const items = sec.relationships?.contents?.data || [];
-        if (!title || items.length === 0) return null;
-        return { id: ref.id, title, items };
+        if (items.length === 0) return null;
+        return {
+          id: ref.id,
+          title,
+          designTag: attrs.designTag || '',
+          isHero: idx === 0 && (!title || /featured|hero/i.test(title) || /hero|featured/i.test(attrs.designTag || '')),
+          items
+        };
       }).filter(Boolean);
 
       if (sections.length === 0) {
@@ -2493,61 +2504,210 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      contentEl.innerHTML = sections.map((sec, sIdx) => {
-        const resolved = sec.items.map(it => {
-          const pool = resources[it.type] || {};
-          return pool[it.id] || it;
-        });
+      const resolveItem = (it) => {
+        const pool = resources[it.type] || {};
+        const found = pool[it.id] || it;
+        if (found.type === 'editorial-items' && found.relationships?.contents?.data?.[0]) {
+          const innerRef = found.relationships.contents.data[0];
+          const innerPool = resources[innerRef.type] || {};
+          const inner = innerPool[innerRef.id] || innerRef;
+          return {
+            ...inner,
+            _editorial: found.attributes || {}
+          };
+        }
+        return found;
+      };
 
-        return `
-          <div class="am-search-section" style="margin-top: 32px;">
-            <div class="am-section-header-row">
-              <h2 class="am-search-section-title">${escapeHTML(sec.title)}</h2>
-            </div>
-            <div class="am-cards-horizontal-scroll" id="new-shelf-${sIdx}">
-              ${resolved.map((item, i) => {
-          const attr = item.attributes || item || {};
-          const rawArt = attr.artwork?.url || attr.editorialArtwork?.bannerUber?.url || attr.editorialArtwork?.storeArtworkUber?.url;
-          const art = cleanArtworkUrl(rawArt, 400, 400);
-          const name = attr.name || attr.title || 'Release';
-          const sub = attr.artistName || attr.curatorName || (attr.genreNames && attr.genreNames[0]) || '';
+      const eyebrowFor = (item, attr) => {
+        if (item._editorial?.badgeName) return item._editorial.badgeName;
+        if (attr.editorialNotes?.tagline) return attr.editorialNotes.tagline;
+        if (item.type === 'playlists') return 'UPDATED PLAYLIST';
+        if (item.type === 'albums') return 'NEW ALBUM';
+        if (item.type === 'stations') return 'NEW RADIO EPISODE';
+        if (item.type === 'music-videos') return 'NEW MUSIC VIDEO';
+        return 'FEATURED';
+      };
+
+      const playSvg = `<svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>`;
+      const chevronLeft = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><path d="M10 3L5 8l5 5"/></svg>`;
+      const chevronRight = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><path d="M6 3l5 5-5 5"/></svg>`;
+
+      contentEl.innerHTML = sections.map((sec, sIdx) => {
+        const resolved = sec.items.map(resolveItem);
+        const songCount = resolved.filter(it => it.type === 'songs').length;
+        const isSongGrid = songCount >= Math.max(4, Math.floor(resolved.length * 0.6));
+
+        // 1. Apple Music Hero Editorial Carousel (first section)
+        if (sIdx === 0 || sec.isHero) {
           return `
-                  <div class="am-standard-media-card animate-fade" data-type="${item.type}" data-id="${item.id}" data-idx="${i}">
-                    <img src="${art}" loading="lazy" referrerpolicy="no-referrer" class="am-media-card-art" onerror="this.src='favicon.svg'">
-                    <div class="am-media-card-title">${escapeHTML(name)}</div>
-                    <div class="am-media-card-sub">${escapeHTML(sub)}</div>
-                  </div>
-                `;
-        }).join('')}
+            <section class="am-new-shelf am-new-shelf--hero" data-shelf-idx="${sIdx}">
+              <div class="am-new-shelf-body">
+                <button type="button" class="am-new-arrow am-new-arrow--left" aria-label="Previous">${chevronLeft}</button>
+                <div class="am-new-hero-track" id="new-shelf-${sIdx}">
+                  ${resolved.map((item, i) => {
+                    const attr = item.attributes || item || {};
+                    const ed = item._editorial || {};
+                    const rawArt =
+                      attr.editorialArtwork?.superHeroWide?.url ||
+                      attr.editorialArtwork?.subscriptionHero?.url ||
+                      attr.editorialArtwork?.bannerUber?.url ||
+                      attr.editorialArtwork?.storeArtworkUber?.url ||
+                      ed.artwork?.url ||
+                      attr.artwork?.url;
+                    const art = cleanArtworkUrl(rawArt, 920, 528);
+                    const name = ed.name || attr.name || attr.title || 'Featured';
+                    const sub = attr.artistName || attr.curatorName || ed.subtitle || (attr.genreNames && attr.genreNames[0]) || '';
+                    const blurb = ed.editorialNotes?.short || attr.plainEditorialNotes?.short || attr.editorialNotes?.short || '';
+                    const eyebrow = eyebrowFor(item, attr);
+                    return `
+                      <article class="am-new-editorial-card animate-fade" data-type="${item.type}" data-id="${item.id}" data-idx="${i}">
+                        <div class="am-new-editorial-meta">
+                          <div class="am-new-editorial-eyebrow">${escapeHTML(eyebrow)}</div>
+                          <h2 class="am-new-editorial-title">${escapeHTML(name)}</h2>
+                          <div class="am-new-editorial-sub">${escapeHTML(sub)}</div>
+                        </div>
+                        <div class="am-new-editorial-media">
+                          <img src="${art}" loading="lazy" referrerpolicy="no-referrer" alt="${escapeHTML(name)}" onerror="this.src='favicon.svg'">
+                          <div class="am-new-editorial-scrim">
+                            <p class="am-new-editorial-blurb">${escapeHTML(blurb)}</p>
+                            <button type="button" class="am-new-play-pill" aria-label="Play ${escapeHTML(name)}">${playSvg}</button>
+                          </div>
+                        </div>
+                      </article>
+                    `;
+                  }).join('')}
+                </div>
+                <button type="button" class="am-new-arrow am-new-arrow--right" aria-label="Next">${chevronRight}</button>
+              </div>
+            </section>
+          `;
+        }
+
+        // 2. Apple Music 4-Row Compact Song Grid (e.g. "Best New Songs")
+        if (isSongGrid) {
+          return `
+            <section class="am-new-shelf am-new-shelf--songs" data-shelf-idx="${sIdx}">
+              ${sec.title ? `
+                <div class="am-new-shelf-header">
+                  <h2 class="am-new-shelf-title">${escapeHTML(sec.title)} <span class="am-new-chevron" aria-hidden="true">›</span></h2>
+                </div>
+              ` : ''}
+              <div class="am-new-shelf-body">
+                <button type="button" class="am-new-arrow am-new-arrow--left" aria-label="Previous">${chevronLeft}</button>
+                <div class="am-new-song-grid" id="new-shelf-${sIdx}">
+                  ${resolved.map((item, i) => {
+                    const attr = item.attributes || item || {};
+                    const rawArt = attr.artwork?.url;
+                    const art = cleanArtworkUrl(rawArt, 120, 120);
+                    const name = attr.name || attr.title || 'Song';
+                    const sub = attr.artistName || '';
+                    const isExplicit = attr.contentRating === 'explicit';
+                    return `
+                      <div class="am-new-song-row animate-fade" data-type="${item.type}" data-id="${item.id}" data-idx="${i}">
+                        <div class="am-new-song-art-wrap">
+                          <img src="${art}" loading="lazy" referrerpolicy="no-referrer" alt="${escapeHTML(name)}" onerror="this.src='favicon.svg'">
+                          <div class="am-new-song-play-overlay">${playSvg}</div>
+                        </div>
+                        <div class="am-new-song-info">
+                          <div class="am-new-song-title-line">
+                            <span class="am-new-song-title">${escapeHTML(name)}</span>
+                            ${isExplicit ? '<span class="am-explicit-badge" title="Explicit">E</span>' : ''}
+                          </div>
+                          <div class="am-new-song-artist">${escapeHTML(sub)}</div>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+                <button type="button" class="am-new-arrow am-new-arrow--right" aria-label="Next">${chevronRight}</button>
+              </div>
+            </section>
+          `;
+        }
+
+        // 3. Standard Apple Music Square Artwork Shelf
+        return `
+          <section class="am-new-shelf" data-shelf-idx="${sIdx}">
+            ${sec.title ? `
+              <div class="am-new-shelf-header">
+                <h2 class="am-new-shelf-title">${escapeHTML(sec.title)} <span class="am-new-chevron" aria-hidden="true">›</span></h2>
+              </div>
+            ` : ''}
+            <div class="am-new-shelf-body">
+              <button type="button" class="am-new-arrow am-new-arrow--left" aria-label="Previous">${chevronLeft}</button>
+              <div class="am-new-card-track" id="new-shelf-${sIdx}">
+                ${resolved.map((item, i) => {
+                  const attr = item.attributes || item || {};
+                  const rawArt = attr.artwork?.url || attr.editorialArtwork?.bannerUber?.url || attr.editorialArtwork?.storeArtworkUber?.url;
+                  const art = cleanArtworkUrl(rawArt, 400, 400);
+                  const name = attr.name || attr.title || 'Release';
+                  const sub = attr.artistName || attr.curatorName || (attr.genreNames && attr.genreNames[0]) || '';
+                  const isExplicit = attr.contentRating === 'explicit';
+                  return `
+                    <div class="am-new-media-card animate-fade" data-type="${item.type}" data-id="${item.id}" data-idx="${i}">
+                      <div class="am-new-media-art-wrap">
+                        <img src="${art}" loading="lazy" referrerpolicy="no-referrer" alt="${escapeHTML(name)}" onerror="this.src='favicon.svg'">
+                        <button type="button" class="am-new-card-play" aria-label="Play ${escapeHTML(name)}">${playSvg}</button>
+                      </div>
+                      <div class="am-new-media-title-row">
+                        <span class="am-new-media-title">${escapeHTML(name)}</span>
+                        ${isExplicit ? '<span class="am-explicit-badge" title="Explicit">E</span>' : ''}
+                      </div>
+                      <div class="am-new-media-sub">${escapeHTML(sub)}</div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+              <button type="button" class="am-new-arrow am-new-arrow--right" aria-label="Next">${chevronRight}</button>
             </div>
-          </div>
+          </section>
         `;
       }).join('');
 
-      contentEl.querySelectorAll('.am-standard-media-card').forEach(card => {
-        card.onclick = () => {
-          const type = card.dataset.type;
-          const id = card.dataset.id;
-          const title = card.querySelector('.am-media-card-title')?.textContent || '';
-          if (type === 'albums') {
-            showAlbumView(id, title);
-          } else if (type === 'playlists') {
-            showRemotePlaylistView(id, title);
-          } else if (type === 'songs') {
-            // Queue song with similar recommendations
-            if (typeof queueContextualWithSimilar === 'function') {
-              queueContextualWithSimilar(id, [{ id, name: title }]);
-            } else {
-              showSongView(id, title);
-            }
-          } else if (type === 'artists') {
-            showArtistView(id, title);
-          } else if (type === 'music-videos') {
-            if (typeof playMusicVideo === 'function') {
-              playMusicVideo(id, title);
-            }
-          }
+      // Wire left/right shelf scroll arrows
+      contentEl.querySelectorAll('.am-new-shelf').forEach(shelf => {
+        const track = shelf.querySelector('.am-new-hero-track, .am-new-card-track, .am-new-song-grid');
+        const leftBtn = shelf.querySelector('.am-new-arrow--left');
+        const rightBtn = shelf.querySelector('.am-new-arrow--right');
+        if (!track || !leftBtn || !rightBtn) return;
+
+        const updateArrows = () => {
+          leftBtn.disabled = track.scrollLeft <= 4;
+          rightBtn.disabled = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
         };
+        leftBtn.onclick = () => track.scrollBy({ left: -Math.max(track.clientWidth * 0.8, 360), behavior: 'smooth' });
+        rightBtn.onclick = () => track.scrollBy({ left: Math.max(track.clientWidth * 0.8, 360), behavior: 'smooth' });
+        track.addEventListener('scroll', updateArrows, { passive: true });
+        updateArrows();
+      });
+
+      // Wire card/row clicks
+      const openItem = (el) => {
+        const type = el.dataset.type;
+        const id = el.dataset.id;
+        const title = el.querySelector('.am-new-editorial-title, .am-new-media-title, .am-new-song-title')?.textContent || '';
+        if (type === 'albums') {
+          showAlbumView(id, title);
+        } else if (type === 'playlists') {
+          showRemotePlaylistView(id, title);
+        } else if (type === 'songs') {
+          if (typeof queueContextualWithSimilar === 'function') {
+            queueContextualWithSimilar(id, [{ id, name: title }]);
+          } else {
+            showSongView(id, title);
+          }
+        } else if (type === 'artists') {
+          showArtistView(id, title);
+        } else if (type === 'music-videos') {
+          if (typeof playMusicVideo === 'function') {
+            playMusicVideo(id, title);
+          }
+        }
+      };
+
+      contentEl.querySelectorAll('.am-new-editorial-card, .am-new-media-card, .am-new-song-row').forEach(el => {
+        el.onclick = () => openItem(el);
       });
 
     } catch (err) {
@@ -2567,7 +2727,16 @@ document.addEventListener('DOMContentLoaded', () => {
     if (mixGrid) {
       const items = await getRecentlyAdded(60);
       if (items.length === 0) {
-        mixGrid.innerHTML = `<p class="am-empty-msg" data-i18n="rec_added_empty">${t('rec_added_empty')}</p>`;
+        mixGrid.innerHTML = buildEmptyStateHTML({
+          icon: 'music',
+          title: t('rec_added_empty') || 'Nothing Added Yet',
+          desc: 'Songs, albums, and playlists you add to your library will appear here.',
+          actions: [
+            { label: 'Explore New', primary: true, action: 'new' },
+            { label: 'Search Music', primary: false, action: 'listen' }
+          ]
+        });
+        wireEmptyStateActions(mixGrid);
       } else {
         mixGrid.innerHTML = items.map((item, i) => {
           const itemTypeLabel = item.itemType === 'artist' ? t('badge_artist') :
@@ -3804,52 +3973,25 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       let data = {};
       const customUrl = options.customUrl;
-      const targetSlug = toSlug(videoTitle || 'video');
+      const extractVideoId = (input) => {
+        const raw = String(input || '').trim();
+        if (!raw) return '';
+        if (/^\d+$/.test(raw)) return raw;
+        const urlMatch = raw.match(/\/(?:music-video|post)\/(?:[^\/\?#]+\/)?([^\/\?#]+)/i);
+        if (urlMatch && urlMatch[1]) return urlMatch[1];
+        const queryMatch = raw.match(/[?&](?:song|id)=([^&#]+)/i);
+        if (queryMatch && queryMatch[1]) return decodeURIComponent(queryMatch[1]);
+        return raw;
+      };
 
-      // Determine Apple Music URL for streaming via gamdl mode
-      let appleStreamUrl = '';
-      if (customUrl && typeof customUrl === 'string' && customUrl.startsWith('http')) {
-        // If it's a post URL: https://music.apple.com/.../post/<id>
-        if (customUrl.includes('/post/')) {
-          const match = customUrl.match(/\/post\/([^\/\?#]+)/);
-          const postId = match ? match[1] : (vidId || '');
-          appleStreamUrl = `https://music.apple.com/kz/post/${postId}`;
-        } else if (customUrl.includes('/music-video/')) {
-          const match = customUrl.match(/\/music-video\/([^\/]+)\/([^\/\?#]+)/);
-          if (match) {
-            appleStreamUrl = `https://music.apple.com/kz/music-video/${match[1]}/${match[2]}`;
-          } else {
-            const idMatch = customUrl.match(/\/music-video\/([^\/\?#]+)/);
-            appleStreamUrl = `https://music.apple.com/kz/music-video/${targetSlug}/${idMatch ? idMatch[1] : vidId}`;
-          }
-        } else {
-          appleStreamUrl = customUrl;
-        }
-      } else if (String(vidId).startsWith('http')) {
-        if (String(vidId).includes('/post/')) {
-          const match = String(vidId).match(/\/post\/([^\/\?#]+)/);
-          appleStreamUrl = `https://music.apple.com/kz/post/${match ? match[1] : ''}`;
-        } else {
-          const match = String(vidId).match(/\/music-video\/([^\/]+)\/([^\/\?#]+)/);
-          if (match) {
-            appleStreamUrl = `https://music.apple.com/kz/music-video/${match[1]}/${match[2]}`;
-          } else {
-            const idMatch = String(vidId).match(/\/music-video\/([^\/\?#]+)/);
-            appleStreamUrl = `https://music.apple.com/kz/music-video/${targetSlug}/${idMatch ? idMatch[1] : vidId}`;
-          }
-        }
-      } else if (vidId) {
-        // Raw video or post ID
-        if (options.isPost || (customUrl && customUrl.includes('/post/'))) {
-          appleStreamUrl = `https://music.apple.com/kz/post/${vidId}`;
-        } else {
-          appleStreamUrl = `https://music.apple.com/kz/music-video/${targetSlug}/${vidId}`;
-        }
+      const resolvedId = extractVideoId(vidId) || extractVideoId(customUrl);
+      if (!resolvedId) {
+        throw new Error('Missing music video ID');
       }
 
       // First fetch metadata (title, artist, download link) if needed
       try {
-        const queryParam = (vidId && String(vidId).startsWith('http')) ? `url=${encodeURIComponent(vidId)}` : `song=${vidId}`;
+        const queryParam = `song=${encodeURIComponent(resolvedId)}`;
         const res = await fetch(`${API_BASE}/musicvideo?${queryParam}&l=${getCurrentLang()}`);
         if (res.ok) data = await res.json();
       } catch (_) { }
@@ -3860,19 +4002,13 @@ document.addEventListener('DOMContentLoaded', () => {
       const artist = data.artist || data.artist_name || videoArtist || '';
       const artUrl = data.artwork_url || data.artwork || (data.attributes && data.attributes.artwork ? resolveArtworkUrl(data.attributes.artwork, 600) : null) || '';
 
-      // Target stream URL with gamdl mode:
-      // Music video: https://api.trylyricsflow.com/stream?url=https://music.apple.com/kz/music-video/<slug>/<id>&mode=gamdl&fallback=false&websupport=false
-      // Post video: https://api.trylyricsflow.com/stream?url=https://music.apple.com/kz/post/<id>&mode=gamdl&fallback=false&websupport=false
-      let videoUrl = data.video_url || data.preview_url || data.hls_url;
-      if (appleStreamUrl) {
-        videoUrl = `${API_BASE}/stream?url=${encodeURIComponent(appleStreamUrl)}&mode=gamdl&fallback=false&websupport=false`;
-      }
+      const videoUrl = `${API_BASE}/musicvideo/stream?song=${encodeURIComponent(resolvedId)}`;
 
       if (!options.skipUrlSync) {
-        syncUrl(`/video/${toSlug(title)}/${vidId}`, '', options.replaceUrl);
+        syncUrl(`/video/${toSlug(title)}/${resolvedId}`, '', options.replaceUrl);
       }
 
-      // Play directly in player.html (Apple Music full-screen player experience)
+      // Play directly in yourLyrics fullscreen player
       const videoTrack = {
         name: title,
         artist: artist,
@@ -3881,7 +4017,7 @@ document.addEventListener('DOMContentLoaded', () => {
         type: 'video/mp4',
         isVideo: true,
         videoUrl: videoUrl,
-        amTrackId: String(vidId || ''),
+        amTrackId: String(resolvedId),
         song_id: data.song_id || null,
         ttml: data.ttml || '__AUTO_FETCH__',
         duration: data.duration || 0
@@ -3893,11 +4029,22 @@ document.addEventListener('DOMContentLoaded', () => {
       const drawer = document.getElementById('player-drawer');
       const drawerIframe = document.getElementById('player-drawer-iframe');
       if (drawer && drawerIframe) {
-        drawerIframe.src = 'player.html';
+        const yourLyricsUrl = 'vendor/yourlyrics/src/renderer/index.html?mode=lyricsflow';
+        const isYourLyricsLoaded = drawerIframe.src && drawerIframe.src.includes('vendor/yourlyrics/src/renderer/index.html');
+        if (!isYourLyricsLoaded) {
+          drawerIframe.addEventListener('load', () => {
+            try {
+              drawerIframe.contentWindow?.postMessage({ action: 'loadTrack', index: 0, autoPlay: true }, '*');
+            } catch (_) { }
+          }, { once: true });
+          drawerIframe.src = yourLyricsUrl;
+        } else {
+          drawerIframe.contentWindow?.postMessage({ action: 'loadTrack', index: 0, autoPlay: true }, '*');
+        }
         drawer.classList.add('open');
         document.body.classList.add('player-drawer-open');
       } else {
-        window.location.href = 'player.html';
+        window.location.href = 'vendor/yourlyrics/src/renderer/index.html?mode=lyricsflow';
       }
 
     } catch (err) {
@@ -8622,7 +8769,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const displayList = playlists;
 
     if (displayList.length === 0) {
-      playlistsGrid.innerHTML = `<div class="am-error-msg">${t('playlists_empty')}</div>`;
+      playlistsGrid.innerHTML = buildEmptyStateHTML({
+        icon: 'playlist',
+        title: t('playlists_empty') || 'No Playlists Yet',
+        desc: 'Create your first playlist to organize your favorite tracks and synced lyrics.',
+        actions: [
+          { label: t('lib_create_playlist') || 'Create Playlist', primary: true, action: 'create-playlist' },
+          { label: 'Explore New', primary: false, action: 'new' }
+        ]
+      });
+      wireEmptyStateActions(playlistsGrid);
       return;
     }
 
@@ -9006,7 +9162,15 @@ document.addEventListener('DOMContentLoaded', () => {
           }).join('')}
         </div>
       </div>
-    ` : `<div class="am-empty-msg" style="margin-top: 32px;">${t('favorites_empty')}</div>`;
+    ` : buildEmptyStateHTML({
+        icon: 'star',
+        title: t('favorites_empty') || 'No Favourite Songs Yet',
+        desc: 'Star any song to build your personal favourites collection.',
+        actions: [
+          { label: 'Search Songs', primary: true, action: 'listen' },
+          { label: 'Explore New', primary: false, action: 'new' }
+        ]
+      });
 
     favoriteGrid.innerHTML = `
       <div class="am-fav-header">
@@ -9033,6 +9197,7 @@ document.addEventListener('DOMContentLoaded', () => {
       </div>
       ${rowsHTML}
     `;
+    wireEmptyStateActions(favoriteGrid);
 
     const playAt = (startIdx, shuffle = false) => {
       if (!tracks.length) return;
@@ -9882,10 +10047,192 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  // ── Empty-State Helper (#22) ──
+  const EMPTY_STATE_ICONS = {
+    music: '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" aria-hidden="true"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>',
+    playlist: '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" aria-hidden="true"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>',
+    star: '<svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" aria-hidden="true"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>'
+  };
+
+  function buildEmptyStateHTML({ icon = 'music', title = '', desc = '', actions = [] }) {
+    const btns = actions.map(a =>
+      `<button type="button" class="am-empty-state-btn ${a.primary ? 'primary' : 'secondary'}" data-empty-action="${escapeHTML(a.action)}">${escapeHTML(a.label)}</button>`
+    ).join('');
+    return `
+      <div class="am-empty-state">
+        <div class="am-empty-state-icon">${EMPTY_STATE_ICONS[icon] || EMPTY_STATE_ICONS.music}</div>
+        <h3 class="am-empty-state-title">${escapeHTML(title)}</h3>
+        <p class="am-empty-state-desc">${escapeHTML(desc)}</p>
+        ${btns ? `<div class="am-empty-state-actions">${btns}</div>` : ''}
+      </div>
+    `;
+  }
+
+  function wireEmptyStateActions(container) {
+    if (!container) return;
+    container.querySelectorAll('[data-empty-action]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.emptyAction;
+        if (act === 'new') switchPage('new');
+        else if (act === 'listen') {
+          switchPage('listen');
+          setTimeout(() => catalogSearch?.focus(), 100);
+        } else if (act === 'create-playlist') {
+          const createBtn = document.getElementById('sidebar-new-playlist-btn') || document.getElementById('create-playlist-btn');
+          if (createBtn) createBtn.click();
+          else switchPage('playlists');
+        }
+      });
+    });
+  }
+
+  // ── ARIA Live Region Announcements (#29) ──
+  function announceAria(message) {
+    const el = document.getElementById('lf-aria-live');
+    if (!el || !message) return;
+    el.textContent = '';
+    requestAnimationFrame(() => {
+      el.textContent = message;
+    });
+  }
+  window.announceLyricsFlowAria = announceAria;
+
+  function initAriaLiveAnnouncements() {
+    let lastAnnouncedTrack = '';
+    const checkTrackAndAnnounce = (prefix = 'Now playing') => {
+      const titleEl = document.getElementById('mini-player-title') || document.getElementById('bar-title') || document.querySelector('.am-player-title');
+      const artistEl = document.getElementById('mini-player-artist') || document.getElementById('bar-artist') || document.querySelector('.am-player-artist');
+      const title = titleEl?.textContent?.trim();
+      const artist = artistEl?.textContent?.trim();
+      if (!title || title === 'Not Playing') return;
+      const key = `${title}::${artist || ''}`;
+      if (prefix === 'Now playing' && key === lastAnnouncedTrack) return;
+      lastAnnouncedTrack = key;
+      announceAria(artist ? `${prefix}: ${title} by ${artist}` : `${prefix}: ${title}`);
+    };
+
+    const audio = window.previewPlayer?.audio || document.querySelector('audio');
+    if (audio) {
+      audio.addEventListener('play', () => checkTrackAndAnnounce('Playing'));
+      audio.addEventListener('pause', () => {
+        if (!audio.ended) announceAria('Playback paused');
+      });
+    }
+
+    const titleNode = document.getElementById('mini-player-title') || document.getElementById('bar-title');
+    if (titleNode) {
+      new MutationObserver(() => checkTrackAndAnnounce('Now playing')).observe(titleNode, {
+        childList: true, characterData: true, subtree: true
+      });
+    }
+  }
+
+  // ── First-Time Onboarding Tour (#200) ──
+  function startOnboardingTour(force = false) {
+    try {
+      if (!force && localStorage.getItem('lf_onboarding_done') === '1') return;
+    } catch (_) {
+      if (!force) return;
+    }
+    if (document.getElementById('lf-tour-backdrop')) return;
+
+    const steps = [
+      {
+        selector: '[data-page="listen"]',
+        title: 'Search Anything',
+        body: 'Search millions of songs, albums, and artists with instant previews and synced lyrics.'
+      },
+      {
+        selector: '[data-page="new"]',
+        title: 'Explore What’s New',
+        body: 'Browse curated editorial releases, top songs, and fresh albums in the Apple Music-style New tab.'
+      },
+      {
+        selector: '#apple-mini-player, #mini-player, .am-mini-player, .am-main-content',
+        title: 'Synced Lyrics (yourLyrics)',
+        body: 'Play any song and click the mini-player to open the fullscreen yourLyrics experience with word-by-word lyrics.'
+      },
+      {
+        selector: '[data-page="upload"]',
+        title: 'Local Upload',
+        body: 'Drop your own audio files and TTML/LRC lyrics to play them offline in LyricsFlow.'
+      }
+    ];
+
+    let currentStep = 0;
+    let highlightedEl = null;
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'lf-tour-backdrop';
+    backdrop.className = 'lf-tour-backdrop';
+
+    const popover = document.createElement('div');
+    popover.id = 'lf-tour-popover';
+    popover.className = 'lf-tour-popover';
+    popover.setAttribute('role', 'dialog');
+    popover.setAttribute('aria-modal', 'true');
+
+    const cleanup = () => {
+      if (highlightedEl) highlightedEl.classList.remove('lf-tour-highlight');
+      backdrop.remove();
+      popover.remove();
+      try { localStorage.setItem('lf_onboarding_done', '1'); } catch (_) { }
+    };
+
+    const renderStep = () => {
+      if (highlightedEl) highlightedEl.classList.remove('lf-tour-highlight');
+      const step = steps[currentStep];
+      const target = document.querySelector(step.selector);
+      highlightedEl = target || null;
+
+      popover.innerHTML = `
+        <div class="lf-tour-step-badge">Step ${currentStep + 1} of ${steps.length}</div>
+        <h3 class="lf-tour-title">${escapeHTML(step.title)}</h3>
+        <p class="lf-tour-body">${escapeHTML(step.body)}</p>
+        <div class="lf-tour-footer">
+          <button type="button" class="lf-tour-skip" id="lf-tour-skip-btn">Skip</button>
+          <button type="button" class="lf-tour-next" id="lf-tour-next-btn">${currentStep === steps.length - 1 ? 'Done' : 'Next'}</button>
+        </div>
+      `;
+
+      if (highlightedEl) {
+        highlightedEl.classList.add('lf-tour-highlight');
+        highlightedEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        const rect = highlightedEl.getBoundingClientRect();
+        const top = Math.min(Math.max(16, rect.bottom + 14), window.innerHeight - 220);
+        const left = Math.min(Math.max(16, rect.left), window.innerWidth - 356);
+        popover.style.top = `${top}px`;
+        popover.style.left = `${left}px`;
+      } else {
+        popover.style.top = '50%';
+        popover.style.left = '50%';
+        popover.style.transform = 'translate(-50%, -50%)';
+      }
+
+      popover.querySelector('#lf-tour-skip-btn')?.addEventListener('click', cleanup);
+      popover.querySelector('#lf-tour-next-btn')?.addEventListener('click', () => {
+        if (currentStep < steps.length - 1) {
+          currentStep += 1;
+          renderStep();
+        } else {
+          cleanup();
+        }
+      });
+    };
+
+    backdrop.addEventListener('click', cleanup);
+    document.body.appendChild(backdrop);
+    document.body.appendChild(popover);
+    renderStep();
+  }
+  window.startLyricsFlowTour = () => startOnboardingTour(true);
+
   // ── Initial Start Sequence ──
   updateSidebarPlaylists();
   syncHomeNavVisibility();
   checkSystemHealthStatus();
+  initAriaLiveAnnouncements();
+  setTimeout(() => startOnboardingTour(false), 900);
 
   // Check URL routing first (e.g. /song id or /#songid)
   const routed = checkUrlRouting();

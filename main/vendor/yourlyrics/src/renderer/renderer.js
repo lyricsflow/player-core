@@ -952,6 +952,18 @@ async function setBackdropArtwork(source) {
   }
 }
 
+window.__ylUpdateBackdropFromDrawable = (drawable) => {
+  if (!backdrop || !drawable) return;
+  try {
+    backdrop.setCover(drawable);
+    if (!backdropPlaying) {
+      backdrop.renderOnce(null, true);
+    }
+  } catch {
+    /* ignore */
+  }
+};
+
 const playerPolish = createPlayerPolish({
   artwork: artworkImage, title: titleLabel, artist: artistLabel, lyrics: lyricsElement,
   motion: reducedMotion,

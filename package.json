@@ -135,5 +135,10 @@
         "role": "Viewer"
       }
     ]
+  },
+  "allowScripts": {
+    "electron-winstaller@5.4.4": true,
+    "koffi@3.5.0": true,
+    "github:devsnek/node-register-scheme#e7cc9a63a1f512565da44cb57316d9fb10750e17": true
   }
 }

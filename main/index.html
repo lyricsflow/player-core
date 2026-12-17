@@ -9,6 +9,58 @@
   <title>LyricsFlow</title>
   <meta name="description"
     content="LyricsFlow — Stream, upload, and experience high-fidelity synchronized lyrics and music.">
+  <!-- OpenGraph & Discord/Twitter Rich Embed Meta -->
+  <meta property="og:site_name" content="LyricsFlow">
+  <meta property="og:title" content="LyricsFlow">
+  <meta property="og:description" content="Stream, upload, and experience high-fidelity synchronized lyrics and music.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://trylyricsflow.com/">
+  <meta property="og:image" content="https://trylyricsflow.com/images/banner.png">
+  <meta name="theme-color" content="#fa2d48">
+  <meta name="twitter:card" content="summary_large_image">
+  <script>
+    // Song & Album Discord/oEmbed Player Meta Updater (explicitly excludes artist pages)
+    window.updateLyricsFlowShareMeta = function (type, slug, id, meta) {
+      try {
+        var setMeta = function (attr, key, val) {
+          var el = document.querySelector('meta[' + attr + '="' + key + '"]');
+          if (!val) { if (el) el.remove(); return; }
+          if (!el) {
+            el = document.createElement('meta');
+            el.setAttribute(attr, key);
+            document.head.appendChild(el);
+          }
+          el.setAttribute('content', val);
+        };
+        var title = (meta && meta.title) ? meta.title + ' — LyricsFlow' : 'LyricsFlow';
+        var desc = (meta && meta.description) || 'Listen with synchronized lyrics on LyricsFlow';
+        var img = (meta && meta.image) || 'https://trylyricsflow.com/images/banner.png';
+        setMeta('property', 'og:title', title);
+        setMeta('property', 'og:description', desc);
+        setMeta('property', 'og:image', img);
+        setMeta('name', 'twitter:title', title);
+        setMeta('name', 'twitter:description', desc);
+        setMeta('name', 'twitter:image', img);
+
+        if ((type === 'song' || type === 'album') && id) {
+          var safeSlug = encodeURIComponent(slug || 'item');
+          var embedUrl = 'https://trylyricsflow.com/embed/' + type + '/' + safeSlug + '/' + encodeURIComponent(id);
+          setMeta('property', 'og:type', type === 'album' ? 'music.album' : 'music.song');
+          setMeta('name', 'twitter:card', 'player');
+          setMeta('name', 'twitter:player', embedUrl);
+          setMeta('name', 'twitter:player:width', '480');
+          setMeta('name', 'twitter:player:height', type === 'album' ? '450' : '175');
+        } else {
+          // Artists and other pages do NOT emit an interactive player embed
+          setMeta('property', 'og:type', type === 'artist' ? 'profile' : 'website');
+          setMeta('name', 'twitter:card', 'summary_large_image');
+          setMeta('name', 'twitter:player', '');
+          setMeta('name', 'twitter:player:width', '');
+          setMeta('name', 'twitter:player:height', '');
+        }
+      } catch (_) {}
+    };
+  </script>
 
   <!-- Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -122,8 +174,10 @@
         window.location.href = url.toString();
       };
 
-      function showCacheModal() {
+      function ensureUpdateModalStyles() {
+        if (document.getElementById('lyricsflow-update-modal-styles')) return;
         const style = document.createElement('style');
+        style.id = 'lyricsflow-update-modal-styles';
         style.textContent = `
           @keyframes lyricsflowFadeIn { from { opacity: 0; } to { opacity: 1; } }
           @keyframes lyricsflowScaleUp {
@@ -167,6 +221,21 @@
             font-size: 0.95rem; color: rgba(255, 255, 255, 0.65);
             line-height: 1.5; margin: 0 0 25px 0;
           }
+          .lyricsflow-changelog-list {
+            text-align: left;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 12px;
+            padding: 12px 16px;
+            margin: 0 0 20px;
+            font-size: 0.85rem;
+            color: rgba(255, 255, 255, 0.82);
+          }
+          .lyricsflow-changelog-list ul {
+            margin: 6px 0 0;
+            padding-left: 18px;
+            line-height: 1.55;
+          }
           .lyricsflow-update-btn {
             background: linear-gradient(135deg, #3a3a3c 0%, #1c1c1e 100%);
             color: white; border: none;
@@ -190,10 +259,16 @@
           .lyricsflow-update-dismiss:hover { color: #ffffff; }
         `;
         document.head.appendChild(style);
+      }
 
+      function showCacheModal() {
+        ensureUpdateModalStyles();
         const modal = document.createElement('div');
         modal.className = 'lyricsflow-update-modal';
         modal.id = 'lyricsflow-cache-detector-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-label', 'Application Updated');
         modal.innerHTML = `
           <div class="lyricsflow-update-box">
             <div class="lyricsflow-update-logo"></div>
@@ -201,14 +276,62 @@
             <p class="lyricsflow-update-desc">
               A new update has been installed! To apply these changes, please clear your browser cache or perform a hard reload.
             </p>
+            <div class="lyricsflow-changelog-list">
+              <div style="font-weight:700;color:#fff;">What's New</div>
+              <ul>
+                <li>Apple Music-style New tab &amp; SF Pro / Arabic typography</li>
+                <li>Smooth View Transitions &amp; screen-reader playback announcements</li>
+                <li>Empty-state quick actions &amp; interactive first-time onboarding tour</li>
+              </ul>
+            </div>
             <button class="lyricsflow-update-btn" onclick="clearCacheAndReload()">Clear Cache & Reload</button>
             <button class="lyricsflow-update-dismiss" onclick="document.getElementById('lyricsflow-cache-detector-modal').remove()">Dismiss</button>
           </div>
         `;
         document.body.appendChild(modal);
       }
+
+      // What's New / Changelog modal shown once after an app version update (#30)
+      const LF_APP_VERSION = '2026.12.1';
+      window.showWhatsNewModal = function () {
+        if (document.getElementById('lyricsflow-whatsnew-modal') || document.getElementById('lyricsflow-cache-detector-modal')) return;
+        ensureUpdateModalStyles();
+        const modal = document.createElement('div');
+        modal.className = 'lyricsflow-update-modal';
+        modal.id = 'lyricsflow-whatsnew-modal';
+        modal.setAttribute('role', 'dialog');
+        modal.setAttribute('aria-modal', 'true');
+        modal.setAttribute('aria-label', "What's New in LyricsFlow");
+        modal.innerHTML = `
+          <div class="lyricsflow-update-box">
+            <h2 class="lyricsflow-update-title">What's New in LyricsFlow</h2>
+            <p class="lyricsflow-update-desc">Version ${LF_APP_VERSION}</p>
+            <div class="lyricsflow-changelog-list">
+              <ul>
+                <li><strong>New Tab:</strong> Rebuilt editorial layout with curated shelves.</li>
+                <li><strong>Smooth Transitions:</strong> View Transitions API between pages.</li>
+                <li><strong>Accessibility:</strong> Live ARIA announcements for playback &amp; focus rings.</li>
+                <li><strong>Guided Tour:</strong> Interactive onboarding for Search, New, Synced Lyrics, and Local Upload.</li>
+              </ul>
+            </div>
+            <button class="lyricsflow-update-btn" onclick="document.getElementById('lyricsflow-whatsnew-modal').remove()">Got it</button>
+          </div>
+        `;
+        document.body.appendChild(modal);
+      };
+      try {
+        const prevVer = localStorage.getItem('lf_seen_version');
+        if (prevVer && prevVer !== LF_APP_VERSION) {
+          window.addEventListener('DOMContentLoaded', () => setTimeout(window.showWhatsNewModal, 600));
+        }
+        localStorage.setItem('lf_seen_version', LF_APP_VERSION);
+      } catch (_) { }
     })();
   </script>
+
+  <!-- Screen-reader live region for track changes & play/pause state (#29) -->
+  <div id="lf-aria-live" role="status" aria-live="polite" aria-atomic="true"
+    style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;"></div>
 
   <div class="am-layout">
     <!-- Sidebar Backdrop for Mobile -->

@@ -268,8 +268,9 @@ body.am-has-artist-tint {
 
 .am-nav-item svg {
   fill: white;
-  width: 27px;
-  height: 27px;
+  width: 19px;
+  height: 19px;
+  margin: 0 3px;
   flex-shrink: 0;
   opacity: 0.85;
 }

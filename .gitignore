@@ -1,5 +1,7 @@
 temp
-spicy-lyrics
-solarium
 node_modules
 yxqo41
+out
+main/vendor/yourlyrics/node_modules/
+.vite/
+dist-output/

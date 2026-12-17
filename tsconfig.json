@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowJs": false,
+    "checkJs": false,
+    "noEmitOnError": false,
+    "strict": false,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"]
+  },
+  "include": [
+    "env.d.ts",
+    "main/electron/**/*",
+    "main/js/**/*",
+    "main/solarium/**/*",
+    "src/main/**/*",
+    "js/**/*"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist-output",
+    "main/temp",
+    "temp",
+    "solarium",
+    "spicy-lyrics",
+    "yxqo41"
+  ]
+}

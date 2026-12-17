@@ -1,0 +1,117 @@
+{
+  "extraction": {
+    "source": "/System/Applications/Music.app/Contents/MacOS/Music (LyricsX)",
+    "lineUpdateProgress": "0x101075668..0x101076278",
+    "lineFinishProgress": "0x10107505c..0x1010755e4",
+    "animationHeadstart": "0x101079ea0, 0x10107a394 (0.1s)",
+    "samples": "Apple Music LyricsX progress + 0.1s headstart with exact syllable duration and shared 250ms linear finishLine sweep."
+  },
+  "words": [
+    {
+      "time": 0,
+      "end": 3,
+      "text": "upper"
+    },
+    {
+      "time": 3,
+      "end": 3.4,
+      "text": "lower "
+    },
+    {
+      "time": 3.4,
+      "end": 4,
+      "text": "tail"
+    }
+  ],
+  "geometry": {
+    "prefix": [
+      0,
+      100,
+      200
+    ],
+    "widths": [
+      100,
+      100,
+      80
+    ],
+    "total": 280,
+    "fadeWidth": 30,
+    "runs": [
+      {
+        "start": 0,
+        "total": 100
+      },
+      {
+        "start": 100,
+        "total": 180
+      }
+    ],
+    "wordFragments": [
+      [
+        {
+          "runIndex": 0,
+          "offset": 0,
+          "width": 100
+        }
+      ],
+      [
+        {
+          "runIndex": 1,
+          "offset": 0,
+          "width": 100
+        }
+      ],
+      [
+        {
+          "runIndex": 1,
+          "offset": 100,
+          "width": 80
+        }
+      ]
+    ]
+  },
+  "samples": [
+    {
+      "time": 3.25,
+      "frontiers": [
+        130,
+        90.65
+      ]
+    },
+    {
+      "time": 3.3,
+      "frontiers": [
+        130,
+        114.52
+      ]
+    },
+    {
+      "time": 3.35,
+      "frontiers": [
+        130,
+        138.39
+      ]
+    },
+    {
+      "time": 3.4,
+      "frontiers": [
+        130,
+        162.26
+      ]
+    },
+    {
+      "time": 3.45,
+      "frontiers": [
+        130,
+        186.13
+      ]
+    },
+    {
+      "time": 3.5,
+      "frontiers": [
+        130,
+        210
+      ]
+    }
+  ]
+}

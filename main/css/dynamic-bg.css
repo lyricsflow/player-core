@@ -1,0 +1,99 @@
+/* ═══════════════════════════════════════════════
+   LyricsFlow — Dynamic Background (amlbg only)
+   Only amlbg-related styles remain; all legacy/dybg/color/static
+   backgrounds removed. amlbg handles its own rendering via WebGL.
+   ═══════════════════════════════════════════════ */
+
+/* Base dynamic background container — transparent, amlbg renders inside */
+.lyricsflow-dynamic-bg {
+  height: 100%;
+  left: 0;
+  overflow: hidden;
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  width: 100%;
+  transform-origin: center center;
+  background: transparent;
+  z-index: 0;
+  transition: filter 1s ease;
+  will-change: transform, filter;
+  backface-visibility: hidden;
+}
+
+/* amlbg canvas — rendered by WebGL, sits on top */
+.lyricsflow-dynamic-bg canvas.lyricsflow-amlbg-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  z-index: 10;
+}
+
+/* Active state — no pseudo-elements, transparent */
+.lyricsflow-dynamic-bg.active {
+  background: transparent;
+}
+.lyricsflow-dynamic-bg.active::before,
+.lyricsflow-dynamic-bg.active::after {
+  content: none;
+  display: none;
+}
+
+/* Hidden state */
+.lyricsflow-dynamic-bg.Hidden,
+body.mobile-animated-cover-active .lyricsflow-dynamic-bg,
+body.mobile-animated-cover-active canvas#dybg-canvas {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+/* ── PC Cover Mode: Use full animated dynamic background ── */
+body.cover-mode-active .lyricsflow-dynamic-bg,
+body.cover-mode-active canvas#dybg-canvas {
+  opacity: 1 !important;
+  pointer-events: none !important;
+  transition: opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+/* ── Mobile Cover Mode: 90% heavy frosted blur dybg ── */
+@media (max-width: 768px) {
+  body.cover-mode-active .lyricsflow-dynamic-bg,
+  body.cover-mode-active canvas#dybg-canvas {
+    opacity: 1 !important;
+    filter: blur(80px) saturate(180%) !important;
+    transform: scale(1.25);
+    transition: filter 0.65s ease, opacity 0.65s ease !important;
+  }
+}
+
+#LyricsflowPage {
+  transition: background 0.8s ease;
+}
+
+/* ── LyricsBlossom Style Mobile Mirrored Reflection ── */
+.mobile-animated-mirror-wrap {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  body.mobile-animated-cover-active .mobile-animated-mirror-wrap {
+    display: block;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    width: 100%;
+    height: 70vh;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 1;
+    transform: scaleY(-1);
+    -webkit-mask-image: linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,0) 75%);
+    mask-image: linear-gradient(to top, rgba(0,0,0,1) 0%, rgba(0,0,0,0) 75%);
+    filter: blur(8px);
+    opacity: 0.6;
+  }
+}

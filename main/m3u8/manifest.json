@@ -1,0 +1,92 @@
+[
+    {
+        "id":  "personal-station",
+        "section":  "top-picks",
+        "title":  "Personal Station",
+        "eyebrow":  "Made for You",
+        "file":  "m3u8/personal-station.m3u8",
+        "sourceUrl":  "https://mvod.itunes.apple.com/itunes-assets/HLSMusic211/v4/8a/82/ca/8a82ca55-4fe0-4f32-9ead-d06fc50b332f/P1497980980_default.m3u8",
+        "poster":  "https://is1-ssl.mzstatic.com/image/thumb/Video211/v4/b2/55/36/b25536e3-f554-ca16-d73e-7cc0df2bd135/OBJECT_PROXYf65faf64-205f-4b11-8ecf-b8e80e05e503_KEY_FRAME_OUTPUT_1000_OBJECT_PROXYf65faf64-205f-4b11-8ecf-b8e80e05e503.png/600x800bb.webp"
+    },
+    {
+        "id":  "heavy-rotation",
+        "section":  "made-for-you",
+        "title":  "Heavy Rotation Mix",
+        "eyebrow":  "Made for You",
+        "file":  "m3u8/heavy-rotation.m3u8",
+        "sourceUrl":  "https://mvod.itunes.apple.com/itunes-assets/HLSMusic211/v4/1b/a2/eb/1ba2ebb8-6d1d-ebd2-3fd6-94ae5e01a2e9/P1528547511_default.m3u8",
+        "poster":  "https://is1-ssl.mzstatic.com/image/thumb/Video221/v4/66/36/59/6636596e-2eb1-74df-2b61-658e36d3529d/rvop_b2f9d9b6_c368ba93a42b4ef4a04e300175144674_KEY_FRAME_OUTPUT_0.png/600x800bb.webp"
+    },
+    {
+        "id":  "your-essentials",
+        "section":  "made-for-you",
+        "title":  "Favourites Mix",
+        "eyebrow":  "Made for You",
+        "file":  "m3u8/your-essentials.m3u8",
+        "sourceUrl":  "https://mvod.itunes.apple.com/itunes-assets/HLSMusic221/v4/eb/44/17/eb4417ad-099a-0d9a-8e23-91d92471b5b0/P1528538546_default.m3u8",
+        "poster":  "https://is1-ssl.mzstatic.com/image/thumb/Video221/v4/fb/af/fd/fbaffda6-7cca-78db-f997-f0177a2cc8de/rvop_17409764_15f70ba70360439492a88f129f7b4dbc_KEY_FRAME_OUTPUT_0.png/600x800bb.webp"
+    },
+    {
+        "id":  "get-up",
+        "section":  "made-for-you",
+        "title":  "Get Up! Mix",
+        "eyebrow":  "Made for You",
+        "file":  "m3u8/get-up.m3u8",
+        "sourceUrl":  "https://mvod.itunes.apple.com/itunes-assets/HLSMusic221/v4/16/8a/e0/168ae07c-ed54-0c92-8cdb-994270ef17e5/P1528537444_default.m3u8",
+        "poster":  "https://is1-ssl.mzstatic.com/image/thumb/Video211/v4/86/84/93/86849300-aacb-fa4b-ca0c-ce303d2ae8d9/rvop_5ad67f86_b35350b1e1ef487aad88189d328b870a_KEY_FRAME_OUTPUT_0.png/600x800bb.webp"
+    },
+    {
+        "id":  "chill",
+        "section":  "made-for-you",
+        "title":  "Chill Mix",
+        "eyebrow":  "Made for You",
+        "file":  "m3u8/chill.m3u8",
+        "sourceUrl":  "https://mvod.itunes.apple.com/itunes-assets/HLSMusic211/v4/40/e5/48/40e548a0-0802-94b7-49c1-b49f4e36cd6b/P1528537333_default.m3u8",
+        "poster":  "https://is1-ssl.mzstatic.com/image/thumb/Video211/v4/d4/b3/73/d4b37392-6398-d4b0-c9f1-c2958ca3c386/rvop_01faa1f8_0ff27e1b8f484b69961a2d65601f460e_KEY_FRAME_OUTPUT_0.png/600x800bb.webp"
+    },
+    {
+        "id":  "new-music",
+        "section":  "made-for-you",
+        "title":  "New Music Mix",
+        "eyebrow":  "Made for You",
+        "file":  "m3u8/new-music.m3u8",
+        "sourceUrl":  "https://mvod.itunes.apple.com/itunes-assets/HLSMusic211/v4/26/df/77/26df77d3-a4ef-2764-5072-934f5e8325d9/P1528538218_default.m3u8",
+        "poster":  "https://is1-ssl.mzstatic.com/image/thumb/Video221/v4/06/2c/7e/062c7e02-ebbf-8d26-0943-cbccb63b2a3c/rvop_25957194_c115bde9a8184b5992075e60c11d586d_KEY_FRAME_OUTPUT_0.png/600x800bb.webp"
+    },
+    {
+        "id":  "replay-2026-hero",
+        "section":  "replay",
+        "title":  "2026 Wrapped",
+        "eyebrow":  "Wrapped",
+        "file":  "m3u8/replay-2026-hero.m3u8",
+        "sourceUrl":  "https://mvod.itunes.apple.com/itunes-assets/HLSMusic211/v4/63/d1/7a/63d17a8a-ed26-8d87-2611-416ae6efc92d/P1569829455_default.m3u8",
+        "poster":  "https://is1-ssl.mzstatic.com/image/thumb/Video211/v4/3b/57/42/3b57423c-a1ed-4e70-3a10-ae83d4f5b08a/rvop_65a71862_360a90c7425548a2b31b525a20d691ac_KEY_FRAME_OUTPUT_0.png/600x800bb.webp"
+    },
+    {
+        "id":  "replay-all-time",
+        "section":  "replay",
+        "title":  "Wrapped All Time",
+        "eyebrow":  "Wrapped",
+        "file":  "m3u8/replay-all-time.m3u8",
+        "sourceUrl":  "https://mvod.itunes.apple.com/itunes-assets/HLSMusic221/v4/ac/50/16/ac501630-d202-62db-6a80-76d77bf5dcd7/P1246659336_default.m3u8",
+        "poster":  "https://is1-ssl.mzstatic.com/image/thumb/Video221/v4/63/ce/f6/63cef64f-d9ab-d72c-85e5-ea73627fc2e4/Job7f87da9c-da00-4ae2-8fc2-3a1d90fee384-213161489-PreviewImage_Preview_Image_Intermediate_nonvideo_417403163_2500314583-Time1767716675398.png/600x800bb.webp"
+    },
+    {
+        "id":  "replay-2026",
+        "section":  "replay",
+        "title":  "Your Top Songs 2026",
+        "eyebrow":  "Wrapped",
+        "file":  "m3u8/replay-2026.m3u8",
+        "sourceUrl":  "https://mvod.itunes.apple.com/itunes-assets/HLSMusic221/v4/d8/1e/ea/d81eea44-b99f-fbdd-629e-58c4e740c3b2/P1265022633_default.m3u8",
+        "poster":  "https://is1-ssl.mzstatic.com/image/thumb/Video221/v4/5c/43/7e/5c437ea6-6865-649a-d3e8-7d2b08e1900c/c7e4853ac7ecaed4fcade119116b8bf7_Preview_Image_Intermediate_nonvideo_423168183_2550254169.png/600x800bb.webp"
+    },
+    {
+        "id":  "replay-2025",
+        "section":  "replay",
+        "title":  "Your Top Songs 2025",
+        "eyebrow":  "Wrapped",
+        "file":  "m3u8/replay-2025.m3u8",
+        "sourceUrl":  "https://mvod.itunes.apple.com/itunes-assets/HLSMusic221/v4/18/25/6e/18256ed3-b879-5bf0-135a-fed9c666d198/P1174930563_default.m3u8",
+        "poster":  "https://is1-ssl.mzstatic.com/image/thumb/Video221/v4/cd/bc/8a/cdbc8a81-47e1-fc06-422c-5a6ee84adebd/Job81063b55-f214-44d3-89d0-a72fdba54d24-201542837-PreviewImage_Preview_Image_Intermediate_nonvideo_394379748_2314992592-Time1756481748614.png/600x800bb.webp"
+    }
+]

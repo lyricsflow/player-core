@@ -1,0 +1,161 @@
+/* sheetview: iOS 18-style modal sheet. MIT. */
+.sheetview,
+.sheetview__dim {
+  --sheetview-bg: #fff;
+  --sheetview-ink: #000;
+  --sheetview-grabber: rgba(60, 60, 67, .3);
+}
+
+@media (prefers-color-scheme: dark) {
+  .sheetview:not([data-theme]) {
+    --sheetview-bg: #1c1c1e;
+    --sheetview-ink: #fff;
+    --sheetview-grabber: rgba(235, 235, 245, .3);
+  }
+}
+
+.sheetview[data-theme="dark"] {
+  --sheetview-bg: #1c1c1e;
+  --sheetview-ink: #fff;
+  --sheetview-grabber: rgba(235, 235, 245, .3);
+}
+
+/* Taps outside the sheet land here; with no scaled page it is also the black shade. */
+.sheetview__hit {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+}
+
+/* Dims the scaled page. Lives inside it, so it picks up the rounded corners. */
+.sheetview__dim {
+  position: absolute;
+  inset: 0;
+  z-index: 2147483000;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sheetview {
+  position: fixed;
+  z-index: 2147483001;
+  top: var(--sheetview-top, 22px);
+  bottom: -80px; /* spare room so a spring overshoot never shows a gap */
+  left: 0;
+  right: 0;
+  width: min(100%, var(--sheetview-max, 640px));
+  margin: 0 auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--sheetview-radius, 12px) var(--sheetview-radius, 12px) 0 0;
+  background: var(--sheetview-bg);
+  color: var(--sheetview-ink);
+  box-shadow: 0 -1px 0 rgba(0, 0, 0, .06), 0 -8px 40px rgba(0, 0, 0, .18);
+  letter-spacing: -.41px;
+  outline: none;
+  will-change: transform;
+}
+
+.sheetview.is-dragging { -webkit-user-select: none; user-select: none; cursor: grabbing; }
+
+.sheetview__grabber {
+  flex: none;
+  width: 36px;
+  height: 5px;
+  margin: 5px auto 0;
+  border-radius: 3px;
+  background: var(--sheetview-grabber);
+}
+
+.sheetview__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 80px; /* matches the bottom overshoot room above */
+}
+
+
+/* The non-Solarium sheets share the modern header, radii and inset groups.
+   All surfaces and controls here are solid CSS; no glass effects are enabled. */
+.sheetview--standard {
+  --sheetview-bg: #f2f2f7;
+  --standard-sheet-group: #fff;
+  --standard-sheet-separator: rgba(60,60,67,.12);
+  --standard-sheet-accent: #007aff;
+  box-shadow: 0 8px 32px rgba(0,0,0,.16);
+}
+.sheetview__header {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  height: 64px;
+  padding: 20px 68px 0;
+  box-sizing: border-box;
+}
+.sheetview__title { font: inherit; font-size: 17px; font-weight: 500; line-height: 22px; letter-spacing: -.02em; text-align: center; }
+.sheetview__close {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: rgba(120,120,128,.12);
+  color: inherit;
+  cursor: pointer;
+}
+.sheetview__close svg { width: 18px; height: 18px; pointer-events: none; }
+.sheetview__close:hover { background: rgba(120,120,128,.2); }
+.sheetview__close:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.sheetview--standard .settings-sheet__title,
+.sheetview--standard .lyrics-sheet__title,
+.sheetview--standard .share-lyrics-heading { display: none; }
+.sheetview--standard .sheet-group { margin: 0 18px 22px; background: var(--standard-sheet-group); border-radius: 26px; }
+.sheetview--standard .sheet-row { position: relative; min-height: 50px; padding: 10px 20px; font-size: 16px; }
+.sheetview--standard .sheet-row + .sheet-row { border-top: 0; }
+.sheetview--standard .sheet-row + .sheet-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: .5px;
+  background: var(--standard-sheet-separator);
+  pointer-events: none;
+}
+.sheetview--standard .sheet-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--standard-sheet-accent) var(--p,50%), rgba(120,120,128,.32) var(--p,50%));
+}
+.sheetview--standard .lyrics-sheet__actions .sheet-row + .sheet-row::before { left: 57px; }
+.sheetview--standard .share-lyrics-summary { margin-bottom: 0; }
+.sheetview--standard .share-lyrics-stage-wrap,
+.sheetview--standard .share-lyrics-actions { margin-left: 18px; margin-right: 18px; }
+.sheetview--standard .share-lyrics-stage-wrap { background: var(--standard-sheet-group); }
+
+@media (prefers-color-scheme: dark) {
+  .sheetview--standard:not([data-theme]) {
+    --sheetview-bg: #1c1c1e;
+    --standard-sheet-group: #2c2c2e;
+    --standard-sheet-separator: rgba(84,84,88,.48);
+    --standard-sheet-accent: #0a84ff;
+    box-shadow: 0 8px 32px rgba(0,0,0,.42);
+  }
+}
+.sheetview--standard[data-theme="dark"] {
+  --sheetview-bg: #1c1c1e;
+  --standard-sheet-group: #2c2c2e;
+  --standard-sheet-separator: rgba(84,84,88,.48);
+  --standard-sheet-accent: #0a84ff;
+  box-shadow: 0 8px 32px rgba(0,0,0,.42);
+}

@@ -1,0 +1,131 @@
+{
+  "name": "lyricsflow",
+  "version": "1.0.0",
+  "description": "LyricsFlow — Synchronized Lyrics & Web Audio Player Desktop App",
+  "main": "main/electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "package": "electron-forge package",
+    "make": "electron-forge make",
+    "publish": "electron-forge publish",
+    "lint": "eslint --ext .js,.mjs,.cjs,.ts,.tsx .",
+    "typecheck": "tsc --noEmit",
+    "dist": "electron-builder"
+  },
+  "type": "module",
+  "keywords": [
+    "music",
+    "lyrics",
+    "electron",
+    "ttml",
+    "player"
+  ],
+  "author": "LyricsFlow",
+  "license": "AGPL-3.0",
+  "dependencies": {
+    "@xhayper/discord-rpc": "^1.5.1",
+    "discord-rpc": "^4.0.1",
+    "electron-updater": "^6.3.9",
+    "koffi": "^3.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^44.3.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^7.0.2"
+  },
+  "build": {
+    "appId": "com.lyricsflow.app",
+    "productName": "LyricsFlow",
+    "directories": {
+      "output": "dist-output"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "lyricsflow",
+        "repo": "player-core"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.music",
+      "target": [
+        "dmg"
+      ],
+      "icon": "main/icon.png"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "main/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "LyricsFlow",
+      "installerIcon": "main/icon.ico",
+      "uninstallerIcon": "main/icon.ico",
+      "installerHeader": "build/installerHeader.bmp",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "runAfterFinish": true
+    },
+    "protocols": [
+      {
+        "name": "LyricsFlow Protocol",
+        "schemes": [
+          "lyricsflow"
+        ]
+      }
+    ],
+    "fileAssociations": [
+      {
+        "ext": "mp3",
+        "mimeType": "audio/mpeg",
+        "name": "MP3 Audio File",
+        "role": "Viewer"
+      },
+      {
+        "ext": "m4a",
+        "mimeType": "audio/mp4",
+        "name": "M4A Audio File",
+        "role": "Viewer"
+      },
+      {
+        "ext": "flac",
+        "mimeType": "audio/flac",
+        "name": "FLAC Audio File",
+        "role": "Viewer"
+      },
+      {
+        "ext": "wav",
+        "mimeType": "audio/wav",
+        "name": "Wave Audio File",
+        "role": "Viewer"
+      },
+      {
+        "ext": "aac",
+        "mimeType": "audio/aac",
+        "name": "AAC Audio File",
+        "role": "Viewer"
+      },
+      {
+        "ext": "ogg",
+        "mimeType": "audio/ogg",
+        "name": "OGG Audio File",
+        "role": "Viewer"
+      },
+      {
+        "ext": "opus",
+        "mimeType": "audio/opus",
+        "name": "Opus Audio File",
+        "role": "Viewer"
+      }
+    ]
+  }
+}

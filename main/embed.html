@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <base href="/">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LyricsFlow Embed</title>
+  <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <meta property="og:site_name" content="LyricsFlow">
+  <meta property="og:title" content="LyricsFlow">
+  <meta property="og:description" content="Listen on LyricsFlow">
+  <meta property="og:type" content="music.song">
+  <meta property="og:image" content="https://trylyricsflow.com/images/banner.png">
+  <meta name="theme-color" content="#1f1f1f">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root {
+      --bg: #1c1c1e;
+      --fg: rgba(255, 255, 255, 0.94);
+      --fg-sub: rgba(255, 255, 255, 0.65);
+      --border: rgba(255, 255, 255, 0.12);
+      --accent: #fa2d48;
+      --row-hover: rgba(255, 255, 255, 0.09);
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font);
+      -webkit-font-smoothing: antialiased;
+    }
+    .embed-shell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .embed-bg {
+      position: absolute;
+      inset: -32px;
+      background-size: cover;
+      background-position: center;
+      filter: blur(48px) saturate(1.8) brightness(0.45);
+      transform: scale(1.1);
+      z-index: 0;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+    }
+    .embed-bg.is-ready { opacity: 1; }
+    .embed-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(18, 18, 20, 0.38) 0%, rgba(18, 18, 20, 0.82) 100%);
+      z-index: 1;
+    }
+    .embed-content {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 0;
+    }
+    .embed-header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 16px;
+      flex-shrink: 0;
+    }
+    .embed-shell.is-compact .embed-header {
+      height: 100%;
+      padding: 18px 20px;
+    }
+    .embed-art-btn {
+      position: relative;
+      width: 112px;
+      height: 112px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: none;
+      padding: 0;
+      background: rgba(255, 255, 255, 0.08);
+      cursor: pointer;
+      flex-shrink: 0;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    .embed-shell.is-compact .embed-art-btn {
+      width: 132px;
+      height: 132px;
+    }
+    .embed-art-btn.is-video {
+      width: 196px;
+      height: 110px;
+    }
+    .embed-art-btn.is-circle {
+      border-radius: 50%;
+    }
+    .embed-art-btn img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .embed-art-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.38);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transition: opacity 0.16s ease;
+    }
+    .embed-art-btn:hover .embed-art-overlay,
+    .embed-art-btn.is-playing .embed-art-overlay {
+      opacity: 1;
+    }
+    .embed-art-circle {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.92);
+      color: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .embed-meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .embed-top-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .embed-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.72);
+      text-decoration: none;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      flex-shrink: 0;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .embed-brand:hover {
+      background: rgba(255, 255, 255, 0.18);
+      color: #fff;
+    }
+    .embed-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .embed-title {
+      font-size: 18px;
+      line-height: 1.25;
+      font-weight: 700;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .embed-sub {
+      font-size: 14px;
+      color: var(--fg-sub);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .embed-eyebrow {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: rgba(255, 255, 255, 0.52);
+    }
+    .embed-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .embed-play-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 32px;
+      padding: 0 16px;
+      border-radius: 999px;
+      border: none;
+      background: #fff;
+      color: #000;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.14s ease, opacity 0.14s ease;
+    }
+    .embed-play-pill:hover { opacity: 0.92; }
+    .embed-play-pill:active { transform: scale(0.97); }
+    .embed-progress-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .embed-progress-track {
+      flex: 1;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+      cursor: pointer;
+      overflow: hidden;
+    }
+    .embed-progress-fill {
+      width: 0%;
+      height: 100%;
+      background: #fff;
+      border-radius: 999px;
+      transition: width 0.1s linear;
+    }
+    .embed-time {
+      font-size: 11px;
+      color: var(--fg-sub);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .embed-badge {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.18);
+      color: rgba(255, 255, 255, 0.88);
+    }
+    .embed-tracks {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      border-top: 0.5px solid var(--border);
+      padding: 6px 8px 12px;
+    }
+    .embed-tracks::-webkit-scrollbar { width: 6px; }
+    .embed-tracks::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 999px;
+    }
+    .embed-track-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 44px;
+      padding: 0 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      width: 100%;
+      text-align: start;
+      color: inherit;
+      transition: background 0.12s ease;
+    }
+    .embed-track-row:hover { background: var(--row-hover); }
+    .embed-track-row.is-active { background: rgba(255, 255, 255, 0.14); }
+    .embed-track-num {
+      width: 20px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--fg-sub);
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .embed-track-row.is-active .embed-track-num { color: var(--accent); font-weight: 700; }
+    .embed-track-info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .embed-track-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .embed-track-artist {
+      font-size: 11px;
+      color: var(--fg-sub);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .embed-track-dur {
+      font-size: 12px;
+      color: var(--fg-sub);
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .embed-video-box {
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .embed-video-box video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .embed-state {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      color: var(--fg-sub);
+      padding: 20px;
+      text-align: center;
+    }
+    .svg-ico {
+      display: inline-block;
+      background-color: currentColor;
+      -webkit-mask-image: var(--u);
+      mask-image: var(--u);
+      -webkit-mask-repeat: no-repeat;
+      mask-repeat: no-repeat;
+      -webkit-mask-position: center;
+      mask-position: center;
+      -webkit-mask-size: contain;
+      mask-size: contain;
+      flex-shrink: 0;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="embed-shell" id="embed-shell">
+    <div class="embed-bg" id="embed-bg"></div>
+    <div class="embed-scrim"></div>
+    <div class="embed-content" id="embed-content">
+      <div class="embed-state" id="embed-state">Loading…</div>
+    </div>
+  </div>
+  <audio id="embed-audio" preload="none"></audio>
+
+  <script type="module">
+    const API_BASE = 'https://api.trylyricsflow.com';
+    const shell = document.getElementById('embed-shell');
+    const bgEl = document.getElementById('embed-bg');
+    const contentEl = document.getElementById('embed-content');
+    const audio = document.getElementById('embed-audio');
+
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const art = (u, w = 600, h = 600) => {
+      if (!u) return 'favicon.svg';
+      return String(u).replace('{w}', w).replace('{h}', h).replace('{f}', 'jpg').replace('100x100', `${w}x${h}`);
+    };
+    const fmt = (ms) => {
+      if (!ms || isNaN(ms)) return '';
+      const s = Math.floor(ms / 1000);
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    };
+
+    const params = new URLSearchParams(location.search);
+    const lang = params.get('l') || (navigator.language?.startsWith('ar') ? 'ar' : 'en-US');
+    if (lang.startsWith('ar')) {
+      document.documentElement.lang = 'ar';
+      document.documentElement.dir = 'rtl';
+    }
+    const labels = lang.startsWith('ar')
+      ? { open: 'فتح', play: 'تشغيل', pause: 'إيقاف', preview: 'معاينة', song: 'أغنية', album: 'ألبوم', playlist: 'قائمة تشغيل', artist: 'فنان', video: 'فيديو موسيقي', notFound: 'تعذر تحميل التضمين.' }
+      : { open: 'LyricsFlow', play: 'Play', pause: 'Pause', preview: 'PREVIEW', song: 'Song', album: 'Album', playlist: 'Playlist', artist: 'Artist', video: 'Music Video', notFound: 'Unable to load embed.' };
+
+    // Parse /embed/{type}/{id}, /embed/{type}/{slug}/{id}, ?path={type}/{id} (GitHub Pages 404), or ?type=&id=
+    let rawRoute = params.get('path') || '';
+    if (!rawRoute) {
+      const saved = sessionStorage.getItem('embed_redirect_path');
+      if (saved) {
+        sessionStorage.removeItem('embed_redirect_path');
+        rawRoute = saved.split('?')[0].replace(/^\/+embed\/?/i, '');
+      }
+    }
+    if (rawRoute && location.pathname.endsWith('/embed.html')) {
+      try {
+        const cleanParams = new URLSearchParams(params);
+        cleanParams.delete('path');
+        const qs = cleanParams.toString();
+        history.replaceState(null, '', `/embed/${rawRoute}${qs ? '?' + qs : ''}${location.hash}`);
+      } catch (_) { }
+    }
+    const parts = rawRoute
+      ? ['embed', ...rawRoute.replace(/^\/+|\/+$/g, '').split('/')]
+      : location.pathname.replace(/^\/+|\/+$/g, '').split('/');
+    // parts[0] === 'embed'
+    const rawType = (parts[1] || params.get('type') || '').toLowerCase();
+    const id = parts.length >= 4 ? decodeURIComponent(parts[3]) : decodeURIComponent(parts[2] || params.get('id') || '');
+    const typeMap = {
+      song: 'songs', songs: 'songs', track: 'songs',
+      album: 'albums', albums: 'albums',
+      playlist: 'playlists', playlists: 'playlists',
+      'music-video': 'music-videos', 'music-videos': 'music-videos', video: 'music-videos',
+      artist: 'artists', artists: 'artists',
+      label: 'record-labels', 'record-label': 'record-labels'
+    };
+    const apiType = typeMap[rawType];
+
+    const icon = (name, w = 14, h = 14) => `<span class="svg-ico" style="--u:url('svg/${name}.svg');width:${w}px;height:${h}px" aria-hidden="true"></span>`;
+
+    let tracks = [];
+    let currentIdx = -1;
+
+    function updatePlayUI() {
+      const playing = !audio.paused && !!audio.src;
+      const pill = document.getElementById('embed-play-pill');
+      const artBtn = document.getElementById('embed-art-btn');
+      if (pill) pill.innerHTML = `${icon(playing ? 'pause-hover' : 'play-small', 12, 12)}<span>${playing ? labels.pause : labels.play}</span>`;
+      if (artBtn) {
+        artBtn.classList.toggle('is-playing', playing);
+        const c = artBtn.querySelector('.embed-art-circle');
+        if (c) c.innerHTML = icon(playing ? 'pause-hover' : 'play-small', 16, 16);
+      }
+      document.querySelectorAll('.embed-track-row').forEach((row, i) => {
+        row.classList.toggle('is-active', i === currentIdx);
+        const num = row.querySelector('.embed-track-num');
+        if (num) num.innerHTML = (i === currentIdx && playing) ? icon('pause-hover', 11, 11) : String(i + 1);
+      });
+    }
+
+    function playTrackIndex(idx) {
+      const tr = tracks[idx];
+      if (!tr || !tr.previewUrl) return;
+      if (currentIdx === idx && audio.src === tr.previewUrl) {
+        if (audio.paused) audio.play().catch(() => {});
+        else audio.pause();
+        updatePlayUI();
+        return;
+      }
+      currentIdx = idx;
+      audio.src = tr.previewUrl;
+      audio.play().catch(() => {});
+      updatePlayUI();
+    }
+
+    audio.addEventListener('play', updatePlayUI);
+    audio.addEventListener('pause', updatePlayUI);
+    audio.addEventListener('ended', () => {
+      if (currentIdx + 1 < tracks.length) playTrackIndex(currentIdx + 1);
+      else updatePlayUI();
+    });
+    audio.addEventListener('timeupdate', () => {
+      const fill = document.getElementById('embed-progress-fill');
+      const timeEl = document.getElementById('embed-time');
+      if (fill && audio.duration) fill.style.width = `${Math.min(100, (audio.currentTime / audio.duration) * 100)}%`;
+      if (timeEl && audio.duration) timeEl.textContent = `-${fmt((audio.duration - audio.currentTime) * 1000)}`;
+    });
+
+    async function load() {
+      if (!apiType || !id) {
+        contentEl.innerHTML = `<div class="embed-state">${esc(labels.notFound)}</div>`;
+        return;
+      }
+      try {
+        let endpoint = `${API_BASE}/v1/catalog/kz/${apiType}/${encodeURIComponent(id)}?l=${encodeURIComponent(lang)}`;
+        if (apiType === 'albums' || apiType === 'playlists') endpoint += '&include=tracks';
+        if (apiType === 'artists') endpoint += '&views=top-songs';
+        const res = await fetch(endpoint);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        const obj = json.data?.[0];
+        if (!obj) throw new Error('Empty response');
+        const a = obj.attributes || {};
+        const cover = art(a.artwork?.url, 600, apiType === 'music-videos' ? 338 : 600);
+        bgEl.style.backgroundImage = `url('${cover}')`;
+        bgEl.classList.add('is-ready');
+
+        const title = a.name || 'LyricsFlow';
+        const explicit = a.contentRating === 'explicit';
+        const subtitle = a.artistName || a.curatorName || (a.genreNames || [])[0] || '';
+        const year = a.releaseDate ? new Date(a.releaseDate).getFullYear() : '';
+        const eyebrowMap = { songs: labels.song, albums: labels.album, playlists: labels.playlist, artists: labels.artist, 'music-videos': labels.video };
+        const openPath = apiType === 'songs' ? `/song/${id}` : apiType === 'albums' ? `/album/${id}` : apiType === 'playlists' ? `/playlist/${id}` : apiType === 'artists' ? `/artist/${id}` : `/${rawType}/${id}`;
+        const openUrl = `${location.origin}${openPath}`;
+        document.title = `${title}${subtitle ? ' — ' + subtitle : ''} | LyricsFlow`;
+        const setMeta = (prop, val) => {
+          const m = document.querySelector(`meta[property="${prop}"], meta[name="${prop}"]`);
+          if (m && val) m.setAttribute('content', val);
+        };
+        setMeta('og:title', `${title}${subtitle ? ' — ' + subtitle : ''}`);
+        setMeta('og:description', [eyebrowMap[apiType] || rawType, a.albumName || '', year].filter(Boolean).join(' · ') || 'Listen on LyricsFlow');
+        setMeta('og:image', cover);
+        if (a.artwork?.bgColor) setMeta('theme-color', `#${String(a.artwork.bgColor).replace(/^#/, '')}`);
+
+        if (apiType === 'songs') {
+          shell.classList.add('is-compact');
+          tracks = [{
+            title,
+            artist: subtitle,
+            durationMs: a.durationInMillis || 30000,
+            explicit,
+            previewUrl: a.previews?.[0]?.url || `${API_BASE}/stream?song=${encodeURIComponent(id)}&l=${encodeURIComponent(lang)}`
+          }];
+          contentEl.innerHTML = `
+            <div class="embed-header">
+              <button type="button" class="embed-art-btn" id="embed-art-btn" aria-label="${esc(labels.play)}">
+                <img src="${esc(cover)}" onerror="this.src='favicon.svg'" alt="">
+                <span class="embed-art-overlay"><span class="embed-art-circle">${icon('play-small', 16, 16)}</span></span>
+              </button>
+              <div class="embed-meta">
+                <div class="embed-top-row">
+                  <span class="embed-eyebrow">${esc(eyebrowMap.songs)}</span>
+                  <a class="embed-brand" href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer">${esc(labels.open)} ${icon('open-external', 10, 10)}</a>
+                </div>
+                <div class="embed-title-row">
+                  <h1 class="embed-title">${esc(title)}</h1>
+                  ${explicit ? icon('explicit', 11, 11) : ''}
+                </div>
+                <div class="embed-sub">${esc([subtitle, a.albumName].filter(Boolean).join(' — '))}</div>
+                <div class="embed-actions">
+                  <button type="button" class="embed-play-pill" id="embed-play-pill">${icon('play-small', 12, 12)}<span>${esc(labels.play)}</span></button>
+                  <div class="embed-progress-wrap">
+                    <div class="embed-progress-track" id="embed-progress-track"><div class="embed-progress-fill" id="embed-progress-fill"></div></div>
+                    <span class="embed-time" id="embed-time">${fmt(a.previews?.[0]?.url ? 30000 : a.durationInMillis)}</span>
+                  </div>
+                  ${a.previews?.[0]?.url ? `<span class="embed-badge">${esc(labels.preview)}</span>` : ''}
+                </div>
+              </div>
+            </div>
+          `;
+          document.getElementById('embed-play-pill').onclick = () => playTrackIndex(0);
+          document.getElementById('embed-art-btn').onclick = () => playTrackIndex(0);
+          document.getElementById('embed-progress-track').onclick = (e) => {
+            if (!audio.duration) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            audio.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * audio.duration;
+          };
+          return;
+        }
+
+        if (apiType === 'music-videos') {
+          const vidPreview = a.previews?.[0]?.url || a.previews?.[0]?.hlsUrl || '';
+          contentEl.innerHTML = `
+            <div class="embed-header" style="padding:12px 16px;">
+              <div class="embed-meta">
+                <div class="embed-top-row">
+                  <span class="embed-eyebrow">${esc(eyebrowMap['music-videos'])}</span>
+                  <a class="embed-brand" href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer">${esc(labels.open)} ${icon('open-external', 10, 10)}</a>
+                </div>
+                <div class="embed-title-row">
+                  <h1 class="embed-title">${esc(title)}</h1>
+                  ${explicit ? icon('explicit', 11, 11) : ''}
+                </div>
+                <div class="embed-sub">${esc([subtitle, year].filter(Boolean).join(' · '))}</div>
+              </div>
+            </div>
+            <div class="embed-video-box">
+              ${vidPreview ? `<video src="${esc(vidPreview)}" poster="${esc(cover)}" controls playsinline></video>` : `<img src="${esc(cover)}" style="width:100%;height:100%;object-fit:cover;" alt="">`}
+            </div>
+          `;
+          return;
+        }
+
+        // Album / Playlist / Artist
+        const rawList = apiType === 'artists'
+          ? (obj.views?.['top-songs']?.data || [])
+          : (obj.relationships?.tracks?.data || []);
+        tracks = rawList.map(tr => {
+          const ta = tr.attributes || {};
+          return {
+            id: tr.id,
+            title: ta.name || 'Track',
+            artist: ta.artistName || subtitle,
+            durationMs: ta.durationInMillis || 0,
+            explicit: ta.contentRating === 'explicit',
+            previewUrl: ta.previews?.[0]?.url || ''
+          };
+        });
+
+        const hasAnyPreview = tracks.some(t => t.previewUrl);
+        contentEl.innerHTML = `
+          <div class="embed-header">
+            <button type="button" class="embed-art-btn ${apiType === 'artists' ? 'is-circle' : ''}" id="embed-art-btn" aria-label="${esc(labels.play)}">
+              <img src="${esc(cover)}" onerror="this.src='favicon.svg'" alt="">
+              ${hasAnyPreview ? `<span class="embed-art-overlay"><span class="embed-art-circle">${icon('play-small', 16, 16)}</span></span>` : ''}
+            </button>
+            <div class="embed-meta">
+              <div class="embed-top-row">
+                <span class="embed-eyebrow">${esc(eyebrowMap[apiType] || rawType)}${year ? ` · ${year}` : ''}</span>
+                <a class="embed-brand" href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer">${esc(labels.open)} ${icon('open-external', 10, 10)}</a>
+              </div>
+              <div class="embed-title-row">
+                <h1 class="embed-title">${esc(title)}</h1>
+                ${explicit ? icon('explicit', 11, 11) : ''}
+              </div>
+              <div class="embed-sub">${esc(subtitle)}</div>
+              <div class="embed-actions">
+                ${hasAnyPreview ? `<button type="button" class="embed-play-pill" id="embed-play-pill">${icon('play-small', 12, 12)}<span>${esc(labels.play)}</span></button>` : ''}
+                ${hasAnyPreview ? `<span class="embed-badge">${esc(labels.preview)}</span>` : ''}
+              </div>
+            </div>
+          </div>
+          <div class="embed-tracks">
+            ${tracks.map((tr, i) => `
+              <button type="button" class="embed-track-row" data-idx="${i}" ${tr.previewUrl ? '' : 'disabled style="opacity:0.5;cursor:default;"'}>
+                <span class="embed-track-num">${i + 1}</span>
+                <span class="embed-track-info">
+                  <span class="embed-track-name">${esc(tr.title)} ${tr.explicit ? icon('explicit', 10, 10) : ''}</span>
+                  ${apiType === 'playlists' ? `<span class="embed-track-artist">${esc(tr.artist)}</span>` : ''}
+                </span>
+                <span class="embed-track-dur">${fmt(tr.durationMs)}</span>
+              </button>
+            `).join('')}
+          </div>
+        `;
+        const firstPlayable = () => {
+          const i = tracks.findIndex(t => t.previewUrl);
+          if (i >= 0) playTrackIndex(currentIdx >= 0 ? currentIdx : i);
+        };
+        document.getElementById('embed-play-pill')?.addEventListener('click', firstPlayable);
+        document.getElementById('embed-art-btn')?.addEventListener('click', firstPlayable);
+        contentEl.querySelectorAll('.embed-track-row').forEach(row => {
+          row.onclick = () => playTrackIndex(Number(row.dataset.idx));
+        });
+      } catch (err) {
+        console.error('[embed]', err);
+        contentEl.innerHTML = `<div class="embed-state">${esc(labels.notFound)}</div>`;
+      }
+    }
+
+    load();
+  </script>
+</body>
+</html>

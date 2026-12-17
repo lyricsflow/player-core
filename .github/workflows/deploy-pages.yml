@@ -1,4 +1,4 @@
-name: Deploy GitHub Pages
+4name: Deploy GitHub Pages
 
 on:
   push:
@@ -38,7 +38,7 @@ jobs:
           cache-dependency-path: main/vendor/yourlyrics/pnpm-lock.yaml
 
       - name: Install yourlyrics dependencies
-        run: pnpm install --config.node-linker=hoisted
+        run: pnpm install --prod --config.node-linker=hoisted
         working-directory: ./main/vendor/yourlyrics
 
       - name: Setup Pages

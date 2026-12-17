@@ -1,13 +1,12 @@
 /**
  * Electron Forge Configuration
- * Builds LyricsFlow for Windows (NSIS), macOS (DMG), Linux (AppImage/deb/rpm)
+ * Builds LyricsFlow for Windows (NSIS), macOS (DMG), Linux (deb/rpm)
  */
 
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
 import { MakerDMG } from '@electron-forge/maker-dmg';
 import { MakerDeb } from '@electron-forge/maker-deb';
 import { MakerRpm } from '@electron-forge/maker-rpm';
-import { MakerAppImage } from '@electron-forge/maker-appimage';
 import { VitePlugin } from '@electron-forge/plugin-vite';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
@@ -46,7 +45,6 @@ const config = {
     new MakerSquirrel({
       name: 'LyricsFlow',
       setupIcon: 'main/icon.ico',
-      loadingGif: 'build/loading.gif',
       setupExe: 'LyricsFlow-Setup-${version}.exe',
       authors: 'LyricsFlow',
       description: 'Synchronized Lyrics & Web Audio Player',
@@ -60,7 +58,6 @@ const config = {
       name: 'LyricsFlow',
       format: 'ULFO',
       icon: 'main/icon.icns',
-      background: 'build/dmg-background.png',
       windowPosition: { x: 100, y: 100 },
       windowSize: { width: 540, height: 380 },
       contents: [
@@ -80,15 +77,6 @@ const config = {
     }),
     new MakerRpm({
       name: 'lyricsflow',
-      options: {
-        icon: 'main/icon.png',
-        categories: ['AudioVideo', 'Audio'],
-        maintainer: 'LyricsFlow <support@lyricsflow.com>',
-        homepage: 'https://lyricsflow.com'
-      }
-    }),
-    new MakerAppImage({
-      name: 'LyricsFlow',
       options: {
         icon: 'main/icon.png',
         categories: ['AudioVideo', 'Audio'],

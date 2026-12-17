@@ -38,7 +38,7 @@ jobs:
           cache-dependency-path: main/vendor/yourlyrics/pnpm-lock.yaml
 
       - name: Install yourlyrics dependencies
-        run: pnpm install
+        run: pnpm install --config.node-linker=hoisted
         working-directory: ./main/vendor/yourlyrics
 
       - name: Setup Pages

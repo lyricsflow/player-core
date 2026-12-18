@@ -93,6 +93,11 @@ class SettingsManager {
       bluetoothDeviceName: "AirPods Pro",
       eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       crossfadeDuration: 0,
+      gaplessPlayback: true,
+      loudnessNormalization: false,
+      profanityFilter: false,
+      deviceViewMode: "Auto", // Auto, Desktop, iOS, iPadOS, tvOS
+      smoothPageTransitions: true,
       hardwareAccelerationHack: true,
       discordRpc: true,
       developerMode: false,
@@ -262,12 +267,28 @@ class SettingsManager {
       dynamicBg.style.display = this.settings.hide_npv_bg ? "none" : "block";
     }
 
-    // Audio Engine Settings
-    if (window.lyricsflowPlayer) {
-      const p = window.lyricsflowPlayer;
-      this.settings.eqGains.forEach((g, i) => p.setEQGain(i, g));
-      p.crossfadeDuration = this.settings.crossfadeDuration ?? 0;
+    // Device View Mode (Auto / Desktop / iOS / iPadOS / tvOS)
+    const viewMode = this.settings.deviceViewMode || "Auto";
+    root.setAttribute("data-device-view", viewMode.toLowerCase());
+    const playerIframe = document.getElementById("player-drawer-iframe");
+    if (playerIframe?.contentWindow) {
+      try {
+        playerIframe.contentWindow.postMessage({ action: "setDeviceViewMode", mode: viewMode }, "*");
+      } catch (_) { }
     }
+
+    // Audio Engine Settings
+    const applyToPlayer = (p) => {
+      if (!p) return;
+      if (Array.isArray(this.settings.eqGains)) {
+        this.settings.eqGains.forEach((g, i) => p.setEQGain?.(i, g));
+      }
+      p.crossfadeDuration = this.settings.crossfadeDuration ?? 0;
+      p.gaplessPlayback = this.settings.gaplessPlayback !== false;
+      p.setLoudnessNormalization?.(Boolean(this.settings.loudnessNormalization), -14);
+    };
+    applyToPlayer(window.lyricsflowPlayer);
+    try { applyToPlayer(playerIframe?.contentWindow?.lyricsflowPlayer); } catch (_) { }
 
     // Dispatch event for other modules (e.g., animated-art.js)
     window.dispatchEvent(new CustomEvent("lyricsflow-settings-changed", { detail: this.settings }));

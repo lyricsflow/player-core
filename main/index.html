@@ -104,6 +104,7 @@
   <link rel="stylesheet" href="vendor/yourlyrics/src/renderer/solarium/menuview.css">
   <link rel="stylesheet" href="vendor/yourlyrics/src/renderer/ui/sheetview.css">
   <link rel="stylesheet" href="vendor/yourlyrics/src/renderer/solarium/sheetview.css">
+  <link rel="stylesheet" href="vendor/yourlyrics/src/renderer/solarium/tabbar.css">
 
   <!-- Favicon & Icons -->
   <link rel="icon" type="image/png" href="/favicon-96x96.png" sizes="96x96" />
@@ -1093,36 +1094,8 @@
 
       <!-- ═══ Mobile Liquid Glass Floating Navigation Dock ═══ -->
       <nav class="am-mobile-liquid-dock" id="mobile-bottom-nav">
-        <!-- Expanded Full Navigation State -->
-        <div class="am-liquid-pill am-liquid-nav-pill" id="am-liquid-nav-pill">
-          <button class="am-mob-nav-btn" data-page="home" id="mob-nav-home" title="Home">
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" />
-            </svg>
-            <span data-i18n="nav_home">Home</span>
-          </button>
-          <button class="am-mob-nav-btn" data-page="new" id="mob-nav-new" title="New">
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M4 4h7v7H4V4zm9 0h7v7h-7V4zm-9 9h7v7H4v-7zm9 0h7v7h-7v-7z" />
-            </svg>
-            <span data-i18n="nav_new">New</span>
-          </button>
-          <button class="am-mob-nav-btn" data-page="download-song" id="mob-nav-download" title="Download">
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="currentColor">
-              <path fill-rule="evenodd" clip-rule="evenodd"
-                d="M50 2C23.49 2 2 23.49 2 50s21.49 48 48 48 48-21.49 48-48S76.51 2 50 2zm0 10c20.987 0 38 17.013 38 38S70.987 88 50 88 12 70.987 12 50 29.013 12 50 12z" />
-              <path
-                d="M46 28a4 4 0 0 1 8 0v37.343l13.172-13.171a4 4 0 1 1 5.656 5.656l-20 20a4 4 0 0 1-5.656 0l-20-20a4 4 0 1 1 5.656-5.656L46 65.343V28z" />
-            </svg>
-            <span data-i18n="nav_download">Download</span>
-          </button>
-          <button class="am-mob-nav-btn" data-page="library-hub" id="mob-nav-library" title="Library">
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
-            </svg>
-            <span data-i18n="nav_library">Library</span>
-          </button>
-        </div>
+        <!-- Solarium Liquid Glass Tab Bar mount (replaces legacy am-liquid-pill am-liquid-nav-pill) -->
+        <div class="am-liquid-pill am-liquid-nav-pill" id="am-liquid-nav-pill"></div>
 
         <!-- Collapsed Mini-Player View State (Shown on scroll down) -->
         <div class="am-liquid-pill am-liquid-collapsed-capsule" id="am-liquid-collapsed-capsule">
@@ -1132,7 +1105,7 @@
             </svg>
           </button>
           <div class="am-liquid-track-info" id="am-liquid-track-info">
-            <img class="am-liquid-track-art" id="am-liquid-track-art" src="favicon.svg" alt="Art" />
+            <img class="am-liquid-track-art" id="am-liquid-track-art" src="/favicon.svg" alt="Art" />
             <div class="am-liquid-track-text">
               <div class="am-liquid-track-title" id="am-liquid-track-title">Not Playing</div>
               <div class="am-liquid-track-artist" id="am-liquid-track-artist">LyricsFlow</div>
@@ -1145,13 +1118,7 @@
           </div>
         </div>
 
-        <!-- Standalone Search Floating Button (Always on right) -->
-        <button class="am-liquid-pill am-liquid-search-btn" data-page="listen" id="mob-nav-search" title="Search">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="11" cy="11" r="7"></circle>
-            <line x1="21" y1="21" x2="16" y2="16"></line>
-          </svg>
-        </button>
+        <!-- Standalone Search Floating Button is now rendered inside Solarium LiquidGlassTabBar -->
       </nav>
     </main>
   </div>
@@ -1317,7 +1284,9 @@
     <iframe id="player-drawer-iframe" class="player-drawer-iframe" src="vendor/yourlyrics/src/renderer/index.html?mode=lyricsflow" allow="autoplay"></iframe>
   </div>
 
+  <script type="module" src="js/liquid-tabbar-init.js"></script>
   <script type="module" src="js/upload.js"></script>
   <script type="module" src="js/song-downloader.js"></script>
   <script type="module" src="js/electron-bridge.js"></script>
+  <script type="module" src="js/feature-suite.js"></script>
 </body>

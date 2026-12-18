@@ -26,38 +26,18 @@ import {
 } from 'https://nurislamaibekuly.github.io/aeroui/src/components/progress/progress.js';
 
 function createPreviewDarkPlatterMaterial() {
+  // Exact same Solarium material as lyrics-pill.is-solarium-glass (qtOptics: false)
   const baseMaterial = createMenuMaterial('regular');
   const material = Object.assign(Object.create(Object.getPrototypeOf(baseMaterial)), baseMaterial);
+  const resolveTint = baseMaterial.resolveTint.bind(baseMaterial);
   const resolveTone = baseMaterial.resolveBackdropTone.bind(baseMaterial);
   const resolveOptics = baseMaterial.resolveOptics.bind(baseMaterial);
-  material.backgroundTextureBlurRadius = 18;
-  material.resolveOptics = (_dark, geometry) => {
-    const opts = resolveOptics(true, geometry);
-    return {
-      ...opts,
-      bg_innerRefractionAmount: -10,
-      bg_outerRefractionAmount: 8,
-      bg_refractionOpacity: 0.35,
-      bg_blurRadius: 18,
-      bg_blurFillBlurRadius: (opts.bg_blurFillBlurRadius || 8) * 3,
-      bg_faceMaxLumaComplement: 0.32,
-      bg_blurFillDarkenOpacity: 0.62,
-      bg_blurFillLightenOpacity: 0.1,
-      bg_blurFillNormalOpacity: 0.6,
-      hl_keyAmount: 0.55,
-      hl_fillAmount: 0.40,
-      hl_hasDiffuse: 1,
-      hl_diffuseKeyHeight: 5,
-      hl_diffuseFillHeight: 5,
-      hl_diffuseKeyAmount: 15.0,
-      hl_diffuseFillAmount: 15.0,
-      hl_effectiveGroupGain: 1.55,
-      edge_opacity: 0.24,
-      edge_width: 1.0,
-    };
-  };
+  material.resolveOptics = (_dark, geometry) => resolveOptics(true, {
+    ...geometry,
+    qtOptics: false,
+  });
   material.resolveBackdropTone = () => resolveTone(true);
-  material.resolveTint = () => [0.12, 0.12, 0.14, 0.34];
+  material.resolveTint = () => resolveTint(true);
   return material;
 }
 
@@ -306,7 +286,9 @@ export class PreviewPlayer {
           if (!this.solariumGlass || !this.container) return;
           const r = this.container.getBoundingClientRect();
           if (r.height > 0) {
-            this.solariumGlass.cornerRadius = Math.round(r.height / 2);
+            const nextR = Math.round(r.height / 2);
+            if (typeof this.solariumGlass.setCornerRadius === 'function') this.solariumGlass.setCornerRadius(nextR);
+            else this.solariumGlass.cornerRadius = nextR;
             this.solariumGlass.requestDraw();
           }
         });
@@ -319,7 +301,9 @@ export class PreviewPlayer {
         const r = this.container.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) return;
         const nextRadius = Math.round(r.height / 2);
-        if (this.solariumGlass.cornerRadius !== nextRadius) {
+        if (typeof this.solariumGlass.setCornerRadius === 'function') {
+          this.solariumGlass.setCornerRadius(nextRadius);
+        } else if (this.solariumGlass.cornerRadius !== nextRadius) {
           this.solariumGlass.cornerRadius = nextRadius;
         }
         this.solariumGlass.requestDraw();

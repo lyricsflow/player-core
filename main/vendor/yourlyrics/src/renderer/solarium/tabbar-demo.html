@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Solarium Liquid Glass Tab Bar — Glasmio Port Demo</title>
+  <link rel="stylesheet" href="./tabbar.css" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
+      color: #fff;
+      background:
+        radial-gradient(circle at 20% 20%, #ff2d55 0%, transparent 42%),
+        radial-gradient(circle at 82% 28%, #5e5ce6 0%, transparent 44%),
+        radial-gradient(circle at 50% 82%, #ff9f0a 0%, transparent 46%),
+        linear-gradient(160deg, #0c0c12 0%, #1b1628 50%, #090b10 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 18px;
+      gap: 24px;
+      transition: background 0.4s ease, color 0.3s ease;
+    }
+    body.is-light {
+      color: #111;
+      background:
+        radial-gradient(circle at 20% 20%, #ff9eb2 0%, transparent 46%),
+        radial-gradient(circle at 80% 25%, #a8b5ff 0%, transparent 46%),
+        radial-gradient(circle at 52% 84%, #ffd699 0%, transparent 48%),
+        linear-gradient(160deg, #f3f4f8 0%, #e5e8f2 100%);
+    }
+    h1 { margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; text-align: center; }
+    p { margin: 4px 0 0; opacity: 0.78; font-size: 0.92rem; text-align: center; }
+    .stage {
+      width: 100%;
+      max-width: 440px;
+      padding: 28px 20px;
+      border-radius: 32px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(18px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+    .status {
+      font-size: 0.85rem;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.25);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+    }
+    .controls button {
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(255, 255, 255, 0.14);
+      color: inherit;
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .controls button:hover { background: rgba(255, 255, 255, 0.24); }
+    .host { width: 100%; display: flex; justify-content: center; }
+  </style>
+</head>
+<body>
+  <div>
+    <h1>Solarium Liquid Glass Tab Bar</h1>
+    <p>Ported from Glasmio — drag across tabs to scrub with spring physics & lens stretch</p>
+  </div>
+
+  <div class="stage">
+    <div class="status" id="status">Active: Home</div>
+    <div class="host" id="tabbar-host"></div>
+    <div class="controls">
+      <button id="btn-style">Style: Portrait</button>
+      <button id="btn-theme">Theme: Dark</button>
+      <button id="btn-material">Material: Regular</button>
+      <button id="btn-compact">Compact: Off</button>
+    </div>
+  </div>
+
+  <script type="module">
+    import { LiquidGlassTabBar } from './index.js';
+
+    const ICONS = {
+      home: `<svg viewBox="0 0 24 24"><path d="M5.93 20.16a1.94 1.94 0 0 1-1.43-.502c-.334-.335-.502-.794-.502-1.393v-7.142c0-.362.062-.688.177-.953.123-.264.326-.529.6-.75l6.145-5.157c.176-.141.344-.247.52-.318q.263-.105.564-.105c.194 0 .388.035.565.105s.352.177.52.318l6.146 5.158c.273.23.467.476.59.75.124.264.177.59.177.96v7.134c0 .59-.159 1.058-.503 1.393q-.503.503-1.428.503zm12.14-1.172q.334 0 .547-.212a.69.69 0 0 0 .22-.511v-7.142c0-.177-.026-.344-.087-.459a1 1 0 0 0-.265-.353l-6.154-5.149a.8.8 0 0 0-.177-.115.4.4 0 0 0-.15-.035.4.4 0 0 0-.158.035l-.177.115-6.145 5.15a1 1 0 0 0-.274.352 1.1 1.1 0 0 0-.088.468v7.133c0 .203.08.379.23.511a.74.74 0 0 0 .546.212zm-8.323-4.7c0-.176.062-.326.177-.432a.6.6 0 0 1 .423-.159h3.315c.176 0 .326.053.432.16s.159.255.159.431v4.973H9.756v-4.973Z"/></svg>`,
+      new: `<svg viewBox="0 0 24 24"><path fill-opacity=".95" d="M9.92 11.354c.966 0 1.453-.487 1.453-1.49v-3.4c0-1.004-.487-1.483-1.453-1.483H6.452C5.487 4.981 5 5.46 5 6.464v3.4c0 1.003.487 1.49 1.452 1.49zm7.628 0c.965 0 1.452-.487 1.452-1.49v-3.4c0-1.004-.487-1.483-1.452-1.483h-3.46c-.974 0-1.46.479-1.46 1.483v3.4c0 1.003.486 1.49 1.46 1.49zm-7.65-1.073h-3.43q-.397.002-.396-.418v-3.4q-.002-.41.396-.41h3.43c.265 0 .402.137.402.41v3.4c0 .281-.137.418-.403.418m7.634 0h-3.43c-.273 0-.402-.137-.402-.418v-3.4c0-.273.129-.41.403-.41h3.43q.396 0 .395.41v3.4q.002.42-.396.418m-7.612 8.7c.966 0 1.453-.48 1.453-1.483v-3.407c0-.996-.487-1.483-1.453-1.483H6.452c-.965 0-1.452.487-1.452 1.483v3.407c0 1.004.487 1.483 1.452 1.483zm7.628 0c.965 0 1.452-.48 1.452-1.483v-3.407c0-.996-.487-1.483-1.452-1.483h-3.46c-.974 0-1.46.487-1.46 1.483v3.407c0 1.004.486 1.483 1.46 1.483zm-7.65-1.072h-3.43q-.397 0-.396-.41v-3.4c0-.282.13-.418.396-.418h3.43c.265 0 .402.136.402.418v3.4c0 .273-.137.41-.403.41m7.634 0h-3.43c-.273 0-.402-.137-.402-.41v-3.4c0-.282.129-.418.403-.418h3.43c.265 0 .395.136.395.418v3.4q.002.41-.396.41"/></svg>`,
+      library: `<svg viewBox="0 0 24 24"><path d="M9.732 19.241c1.077 0 2.688-.79 2.688-2.922V9.617c0-.388.074-.469.418-.542l3.347-.732a.48.48 0 0 0 .403-.484V5.105c0-.388-.315-.637-.689-.563l-3.764.82c-.47.102-.725.359-.725.769l.014 8.144c.037.36-.132.594-.454.66l-1.164.241c-1.465.308-2.154 1.055-2.154 2.16 0 1.122.864 1.905 2.08 1.905"/></svg>`,
+      download: `<svg viewBox="0 0 24 24"><path d="M12 3a1 1 0 0 1 1 1v9.59l2.3-2.3a1 1 0 1 1 1.4 1.42l-4 4a1 1 0 0 1-1.4 0l-4-4a1 1 0 1 1 1.4-1.42L11 13.59V4a1 1 0 0 1 1-1zm-7 15a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1z"/></svg>`,
+    };
+
+    const status = document.getElementById('status');
+    const bar = new LiquidGlassTabBar({
+      items: [
+        { key: 'home', label: 'Home', icon: ICONS.home },
+        { key: 'new', label: 'New', icon: ICONS.new, badge: 3 },
+        { key: 'download', label: 'Download', icon: ICONS.download },
+        { key: 'library', label: 'Library', icon: ICONS.library },
+      ],
+      selectedKey: 'home',
+      accent: '#fa2d48',
+      searchButton: {
+        key: 'search',
+        label: 'Search',
+        onClick: () => {
+          bar.setSelectedKey('search', true);
+          status.textContent = 'Active: Search (split button)';
+        },
+      },
+      onSelect: (key, item) => { status.textContent = `Active: ${item.label}`; },
+      onReselect: (key, item) => { status.textContent = `Reselected: ${item.label}`; },
+      onExpand: () => {
+        bar.setCompact(false);
+        document.getElementById('btn-compact').textContent = 'Compact: Off';
+      },
+    }).appendTo(document.getElementById('tabbar-host'));
+
+    document.getElementById('btn-style').onclick = (e) => {
+      const next = bar.style === 'portrait' ? 'horizontal' : 'portrait';
+      bar.setStyle(next);
+      e.target.textContent = `Style: ${next[0].toUpperCase() + next.slice(1)}`;
+    };
+    document.getElementById('btn-theme').onclick = (e) => {
+      const next = bar.theme === 'dark' ? 'light' : 'dark';
+      bar.setTheme(next);
+      document.body.classList.toggle('is-light', next === 'light');
+      e.target.textContent = `Theme: ${next[0].toUpperCase() + next.slice(1)}`;
+    };
+    document.getElementById('btn-material').onclick = (e) => {
+      const next = bar.material === 'regular' ? 'clear' : 'regular';
+      bar.setMaterial(next);
+      e.target.textContent = `Material: ${next[0].toUpperCase() + next.slice(1)}`;
+    };
+    document.getElementById('btn-compact').onclick = (e) => {
+      const next = !bar.compact;
+      bar.setCompact(next);
+      e.target.textContent = `Compact: ${next ? 'On' : 'Off'}`;
+    };
+  </script>
+</body>
+</html>

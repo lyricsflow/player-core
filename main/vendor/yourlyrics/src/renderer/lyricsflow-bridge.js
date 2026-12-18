@@ -104,6 +104,13 @@ if (isLyricsFlowMode) {
   function applyLiveAudioSettings(reloadStreamIfChanged = true) {
     const settings = readLyricsFlowSettings();
     applyEqFromSettings(settings);
+    player.crossfadeDuration = Number(settings.crossfadeDuration) || 0;
+    player.gaplessPlayback = settings.gaplessPlayback !== false;
+    player.setLoudnessNormalization(Boolean(settings.loudnessNormalization), -14);
+    if (typeof settings.deviceViewMode === 'string') {
+      window.postMessage({ action: 'setDeviceViewMode', mode: settings.deviceViewMode }, '*');
+    }
+    try { window.lyricsflowPlayer = player; } catch { /* ignore */ }
     const nextQuality = String(settings.audioQuality || 'Lossless (ALAC)');
     const nextAtmos = Boolean(settings.dolbyAtmos);
     const changed = nextQuality !== currentAudioQuality || nextAtmos !== currentDolbyAtmos;

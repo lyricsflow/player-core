@@ -9,6 +9,14 @@ export {
 export { LiquidLensView } from './lens-view.js';
 export { LiquidGlassSlider } from './slider.js';
 export { LiquidGlassSwitch } from './switch.js';
+export {
+  LiquidGlassTabBar,
+  TabBar,
+  createGlasmioTabBarMaterial,
+  navigationGlassGeometryProfile,
+  GLASMIO_NAVIGATION_MATERIAL,
+  GLASMIO_TAB_BAR_DEFAULTS,
+} from './tabbar.js';
 export { prefersReducedMotion } from './spring.js';
 
 export { MenuView, LiquidGlassMenuView } from './menuview.js';

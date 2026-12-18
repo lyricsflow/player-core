@@ -13,5 +13,6 @@ export function readStylePreferences(saved = {}) {
   // user's desktop choice. Share the object so edits in either view stay in sync.
   profiles.ios = profiles.macos;
   profiles.ipados = profiles.macos;
+  profiles.auto = profiles.macos;
   return profiles;
 }

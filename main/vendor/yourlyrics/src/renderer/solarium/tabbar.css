@@ -1,0 +1,546 @@
+/**
+ * Solarium Liquid Glass Tab Bar
+ * Ported from Glasmio (GlassBottomBar.kt, GlasmioTabBar.kt, NavigationGlassMaterial.kt, GlassTokens.kt)
+ * iOS 27 optical defaults & capsule-to-circle navigation morph.
+ */
+
+.solarium-tabbar-shell {
+  --st-height: 58px;
+  --st-height-horizontal: 44px;
+  --st-compact-size: 44px;
+  --st-inset: 4px;
+  --st-gap: 10px;
+  --st-accent: #fa2d48;
+  --st-ink: rgba(255, 255, 255, 0.96);
+  --st-ink-muted: rgba(235, 235, 245, 0.62);
+  --st-frost-blur: 22px;
+  --st-frost-sat: 210%;
+  --st-surface-bg: rgba(28, 28, 32, 0.62);
+  --st-surface-fill-1: rgba(153, 153, 153, 0.14);
+  --st-surface-fill-2: rgba(26, 26, 26, 0.52);
+  --st-rim-top: rgba(255, 255, 255, 0.42);
+  --st-rim-side: rgba(255, 255, 255, 0.16);
+  --st-rim-bottom: rgba(255, 255, 255, 0.1);
+  --st-lens-bg: rgba(255, 255, 255, 0.14);
+  --st-lens-bg-lifted: rgba(255, 255, 255, 0.18);
+  --st-lens-rim: rgba(255, 255, 255, 0.36);
+  --st-lens-shadow: 0 4px 16px rgba(0, 0, 0, 0.28), inset 0 1px 0.5px rgba(255, 255, 255, 0.48), inset 0 -1px 1px rgba(0, 0, 0, 0.22);
+  --st-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.24);
+  --st-highlight-x: 50%;
+  --st-highlight-y: 50%;
+  --st-highlight-alpha: 0;
+  --st-compact: 0;
+  --st-press-scale: 1;
+  --st-platter-dx: 0px;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--st-gap);
+  width: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "SF Arabic", "Inter", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  box-sizing: border-box;
+}
+
+.solarium-tabbar-shell[data-theme="light"] {
+  --st-accent: #ff2d55;
+  --st-ink: rgba(0, 0, 0, 0.92);
+  --st-ink-muted: rgba(60, 60, 67, 0.62);
+  --st-surface-bg: rgba(246, 246, 249, 0.68);
+  --st-surface-fill-1: rgba(255, 255, 255, 0.62);
+  --st-surface-fill-2: rgba(191, 191, 191, 0.14);
+  --st-rim-top: rgba(255, 255, 255, 0.94);
+  --st-rim-side: rgba(255, 255, 255, 0.56);
+  --st-rim-bottom: rgba(0, 0, 0, 0.08);
+  --st-lens-bg: rgba(118, 118, 128, 0.14);
+  --st-lens-bg-lifted: rgba(255, 255, 255, 0.66);
+  --st-lens-rim: rgba(255, 255, 255, 0.92);
+  --st-lens-shadow: 0 6px 18px rgba(0, 0, 0, 0.12), inset 0 1px 0.5px rgba(255, 255, 255, 0.96), inset 0 -0.5px 1px rgba(0, 0, 0, 0.08);
+  --st-shadow: 0 12px 32px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.solarium-tabbar[data-ink="dark"],
+.solarium-tabbar-search[data-ink="dark"] {
+  --st-ink: rgba(0, 0, 0, 0.9);
+  --st-accent: #e6002b;
+  color: rgba(0, 0, 0, 0.9);
+}
+
+.solarium-tabbar[data-ink="light"],
+.solarium-tabbar-search[data-ink="light"] {
+  --st-ink: rgba(255, 255, 255, 0.96);
+  --st-accent: #fa2d48;
+  color: rgba(255, 255, 255, 0.96);
+}
+
+.solarium-tabbar-shell[data-material="clear"] {
+  --st-frost-blur: 10px;
+  --st-frost-sat: 165%;
+  --st-surface-bg: rgba(20, 20, 24, 0.24);
+  --st-surface-fill-1: rgba(255, 255, 255, 0.06);
+  --st-surface-fill-2: rgba(16, 16, 16, 0.18);
+  --st-lens-bg: rgba(255, 255, 255, 0.16);
+}
+
+.solarium-tabbar-shell[data-theme="light"][data-material="clear"] {
+  --st-surface-bg: rgba(255, 255, 255, 0.28);
+  --st-surface-fill-1: rgba(255, 255, 255, 0.24);
+  --st-surface-fill-2: rgba(255, 255, 255, 0.04);
+}
+
+.solarium-tabbar-shell[data-reduced-transparency="true"] .solarium-tabbar,
+.solarium-tabbar-shell[data-reduced-transparency="true"] .solarium-tabbar-search {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgb(40, 40, 44) !important;
+}
+
+.solarium-tabbar-shell[data-theme="light"][data-reduced-transparency="true"] .solarium-tabbar,
+.solarium-tabbar-shell[data-theme="light"][data-reduced-transparency="true"] .solarium-tabbar-search {
+  background: rgb(245, 245, 247) !important;
+}
+
+.solarium-tabbar-shell[data-style="horizontal"] {
+  --st-height: var(--st-height-horizontal);
+  width: auto;
+}
+
+/* Main floating glass capsule */
+.solarium-tabbar {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--st-height);
+  border-radius: 999px;
+  isolation: isolate;
+  box-sizing: border-box;
+  padding: var(--st-inset);
+  display: flex;
+  align-items: center;
+  transform: translate3d(var(--st-platter-dx), 0, 0) scale(var(--st-press-scale));
+  transform-origin: center center;
+  transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1), height 0.42s cubic-bezier(0.22, 1, 0.36, 1), flex-grow 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: var(--st-shadow);
+  cursor: pointer;
+  overflow: visible;
+}
+
+.solarium-tabbar-shell[data-style="horizontal"] .solarium-tabbar {
+  flex: 0 0 auto;
+}
+
+.solarium-tabbar.is-compact {
+  flex: 0 0 var(--st-compact-size);
+  width: var(--st-compact-size);
+  height: var(--st-compact-size);
+}
+
+/* Ordered Glasmio Liquid Glass optical surface plane */
+.solarium-tabbar__backdrop {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    linear-gradient(180deg, var(--st-surface-fill-1) 0%, transparent 55%, var(--st-surface-fill-2) 100%),
+    var(--st-surface-bg);
+  backdrop-filter: blur(var(--st-frost-blur)) saturate(var(--st-frost-sat));
+  -webkit-backdrop-filter: blur(var(--st-frost-blur)) saturate(var(--st-frost-sat));
+}
+
+/* WebGL2 Solarium refraction overlay host when active */
+.solarium-tabbar__webgl {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* When Solarium WebGL2 LiquidGlassView is active, keep the CSS planes clear
+   just like .lyrics-pill.is-solarium-glass so only the shader canvas draws glass. */
+.solarium-tabbar[data-glass="webgl"],
+.solarium-tabbar.is-solarium-glass {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.1) !important;
+}
+
+.solarium-tabbar[data-glass="webgl"] .solarium-tabbar__backdrop,
+.solarium-tabbar.is-solarium-glass .solarium-tabbar__backdrop {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.solarium-tabbar[data-glass="webgl"] .solarium-tabbar__rim,
+.solarium-tabbar.is-solarium-glass .solarium-tabbar__rim {
+  display: none !important;
+  box-shadow: none !important;
+}
+
+.solarium-tabbar__webgl {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.solarium-tabbar-search[data-glass="webgl"],
+.solarium-tabbar-search.is-solarium-glass {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.1) !important;
+}
+
+.solarium-tabbar-search[data-glass="webgl"]::before,
+.solarium-tabbar-search.is-solarium-glass::before,
+.solarium-tabbar-search[data-glass="webgl"]::after,
+.solarium-tabbar-search.is-solarium-glass::after {
+  content: none !important;
+  display: none !important;
+}
+
+.solarium-tabbar-search[data-glass="webgl"] > svg,
+.solarium-tabbar-search.is-solarium-glass > svg {
+  position: relative;
+  z-index: 2;
+}
+
+.solarium-tabbar__lens[data-glass="webgl"],
+.solarium-tabbar__lens.is-solarium-glass {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 0 !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22), 0 1px 4px rgba(0, 0, 0, 0.12) !important;
+}
+
+.solarium-tabbar__lens[data-glass="webgl"].is-lifted,
+.solarium-tabbar__lens.is-solarium-glass.is-lifted {
+  z-index: 5 !important;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.32) !important;
+}
+
+.solarium-tabbar__lens[data-glass="webgl"]::before,
+.solarium-tabbar__lens.is-solarium-glass::before {
+  content: none !important;
+  display: none !important;
+}
+
+/* Specular Fresnel rim & inner shadow (Glasmio NativeGlassEdges + NavigationInnerShadows) */
+.solarium-tabbar__rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  box-shadow:
+    inset 0 0.75px 0 0 var(--st-rim-top),
+    inset 0.5px 0 0 0 var(--st-rim-side),
+    inset -0.5px 0 0 0 var(--st-rim-side),
+    inset 0 -0.75px 0 0 var(--st-rim-bottom),
+    inset 0 10px 22px -14px rgba(255, 255, 255, 0.22),
+    inset 0 -10px 22px -14px rgba(0, 0, 0, 0.34);
+}
+
+/* InteractiveHighlight radial specular sheen following pointer / lens */
+.solarium-tabbar__highlight {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  opacity: var(--st-highlight-alpha);
+  background: radial-gradient(
+    96px 56px at var(--st-highlight-x) var(--st-highlight-y),
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.08) 42%,
+    transparent 74%
+  );
+  mix-blend-mode: plus-lighter;
+  transition: opacity 0.22s ease;
+}
+
+.solarium-tabbar-shell[data-theme="light"] .solarium-tabbar__highlight {
+  mix-blend-mode: screen;
+  background: radial-gradient(
+    96px 56px at var(--st-highlight-x) var(--st-highlight-y),
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.2) 45%,
+    transparent 76%
+  );
+}
+
+/* Floating Liquid Glass selection indicator lens */
+.solarium-tabbar__lens {
+  position: absolute;
+  top: var(--st-inset);
+  left: var(--st-inset);
+  height: calc(100% - var(--st-inset) * 2);
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 2;
+  background: var(--st-lens-bg);
+  box-shadow: var(--st-lens-shadow);
+  will-change: transform, width, opacity;
+  transform-origin: center center;
+  transition:
+    background-color 0.2s ease,
+    box-shadow 0.22s ease,
+    opacity 0.2s ease;
+}
+
+.solarium-tabbar__lens::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.04) 46%,
+    rgba(255, 255, 255, 0.0) 68%,
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.solarium-tabbar__lens.is-lifted {
+  z-index: 5;
+  background: var(--st-lens-bg-lifted);
+  backdrop-filter: blur(2px) saturate(240%) brightness(1.06);
+  -webkit-backdrop-filter: blur(2px) saturate(240%) brightness(1.06);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.36),
+    inset 0 1.25px 0.5px rgba(255, 255, 255, 0.78),
+    inset 0 -1px 1.5px rgba(255, 255, 255, 0.22);
+}
+
+.solarium-tabbar__lens.is-lifted::before {
+  opacity: 1;
+}
+
+.solarium-tabbar.is-compact .solarium-tabbar__lens {
+  opacity: 0;
+}
+
+/* Tab items track */
+.solarium-tabbar__items {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+.solarium-tabbar__item {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--st-ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5px;
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.18s ease, opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.solarium-tabbar-shell[data-style="horizontal"] .solarium-tabbar__item {
+  flex: 0 0 auto;
+  flex-direction: row;
+  gap: 6px;
+  padding: 0 14px 0 11px;
+}
+
+.solarium-tabbar__item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--st-accent);
+}
+
+.solarium-tabbar__icon {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: inherit;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.solarium-tabbar-shell[data-style="horizontal"] .solarium-tabbar__icon {
+  width: 19px;
+  height: 19px;
+}
+
+.solarium-tabbar__icon svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+  display: block;
+}
+
+.solarium-tabbar__label {
+  font-size: 10px;
+  line-height: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  color: inherit;
+}
+
+.solarium-tabbar-shell[data-style="horizontal"] .solarium-tabbar__label {
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+}
+
+.solarium-tabbar__item[aria-selected="true"] {
+  color: var(--st-accent);
+}
+
+.solarium-tabbar__item[aria-selected="true"] .solarium-tabbar__label {
+  font-weight: 600;
+}
+
+.solarium-tabbar__item.is-hovered-lens .solarium-tabbar__icon {
+  transform: scale(1.18);
+}
+
+/* Optional badge */
+.solarium-tabbar__badge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 19px);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+/* Compact mode hides inactive tabs and label */
+.solarium-tabbar.is-compact .solarium-tabbar__items {
+  justify-content: center;
+}
+
+.solarium-tabbar.is-compact .solarium-tabbar__item {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  padding: 0;
+}
+
+.solarium-tabbar.is-compact .solarium-tabbar__item[aria-selected="true"] {
+  opacity: 1;
+  pointer-events: auto;
+  color: var(--st-ink);
+}
+
+.solarium-tabbar.is-compact .solarium-tabbar__label,
+.solarium-tabbar.is-compact .solarium-tabbar__badge {
+  display: none;
+}
+
+/* Standalone circular floating search glass control (iOS 27 split-search) */
+.solarium-tabbar-search {
+  position: relative;
+  flex: 0 0 var(--st-height);
+  width: var(--st-height);
+  height: var(--st-height);
+  border: 0;
+  border-radius: 999px;
+  padding: 0;
+  margin: 0;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--st-ink);
+  cursor: pointer;
+  outline: none;
+  background:
+    linear-gradient(180deg, var(--st-surface-fill-1) 0%, transparent 55%, var(--st-surface-fill-2) 100%),
+    var(--st-surface-bg);
+  backdrop-filter: blur(var(--st-frost-blur)) saturate(var(--st-frost-sat));
+  -webkit-backdrop-filter: blur(var(--st-frost-blur)) saturate(var(--st-frost-sat));
+  box-shadow:
+    var(--st-shadow),
+    inset 0 0.75px 0 0 var(--st-rim-top),
+    inset 0.5px 0 0 0 var(--st-rim-side),
+    inset -0.5px 0 0 0 var(--st-rim-side),
+    inset 0 -0.75px 0 0 var(--st-rim-bottom);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), color 0.18s ease, width 0.35s cubic-bezier(0.22, 1, 0.36, 1), height 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.solarium-tabbar-search {
+  touch-action: none;
+  will-change: transform;
+}
+
+.solarium-tabbar-search[aria-selected="true"],
+.solarium-tabbar-search.is-active {
+  color: var(--st-accent);
+}
+
+.solarium-tabbar-search svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+  display: block;
+}
+
+.solarium-tabbar-shell.is-compact .solarium-tabbar-search {
+  flex: 0 0 var(--st-compact-size);
+  width: var(--st-compact-size);
+  height: var(--st-compact-size);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .solarium-tabbar,
+  .solarium-tabbar__lens,
+  .solarium-tabbar__item,
+  .solarium-tabbar__icon,
+  .solarium-tabbar-search {
+    transition: none !important;
+  }
+}

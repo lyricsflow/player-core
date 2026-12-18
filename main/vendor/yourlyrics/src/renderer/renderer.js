@@ -13,7 +13,7 @@ import { generateShareLyricsCard } from './lyrics/share-image.js';
 import { PlaybackClock } from './player/playback-clock.js';
 import { createPlaybackControls } from './player/playback-controls.js';
 import { createDeveloperMode, setDeveloperVisibility } from './ui/developer-mode.js';
-import { createUiStyleSwitcher, normalizeUiStyle, uiStyleLayout, uiStyleOptions } from './player/ui-style.js';
+import { createUiStyleSwitcher, normalizeUiStyle, resolveUiStyle, uiStyleLayout, uiStyleOptions } from './player/ui-style.js';
 import { createTvosControlsAutoHide } from './player/tvos-controls.js';
 import { MenuView } from './ui/menuview.js';
 import { SheetView } from './ui/sheetview.js';
@@ -293,9 +293,9 @@ let ipadosLyricsWeight = 700;
 let lyricsTextCase = 'original';
 let fontFamily = 'sf-pro'; // settings: key into fontFamilies
 let theme = 'system'; // settings: 'system' | 'light' | 'dark'
-let uiStyle = 'macos';
+let uiStyle = 'auto';
 let uiScale = 1;
-let iosAirplayIcon = 'macbook';
+let iosAirplayIcon = 'airplay';
 let iosAirplayLabelMode = 'off';
 let iosAirplayCustomLabel = '';
 let disableSolarium = false;
@@ -1575,7 +1575,8 @@ function setUiScale(value, persist = true) {
   }
 }
 
-const switchUiStyle = createUiStyleSwitcher(document.querySelector('.stage'), (value, animate) => {
+const switchUiStyle = createUiStyleSwitcher(document.querySelector('.stage'), (rawValue, animate) => {
+  const value = resolveUiStyle(rawValue);
   const layout = uiStyleLayout(value);
   const prevBucket = document.body.dataset.uiVariant === 'ipados'
     ? 'ipados'
@@ -1700,7 +1701,7 @@ const iosAirplayLabelModes = [
 ];
 
 function setIosAirplayIcon(value) {
-  const spec = iosAirplayIconSpecs[value] || iosAirplayIconSpecs.macbook;
+  const spec = iosAirplayIconSpecs[value] || iosAirplayIconSpecs.airplay;
   iosAirplayIcon = spec.value;
   const button = document.querySelector('.ios-bottom-action--airplay');
   const svg = button?.querySelector('svg');
@@ -1813,14 +1814,36 @@ function setIosAirplayCustomLabel(text) {
   persistSettings();
 }
 
+let lastResolvedAutoUiStyle = null;
+
 function setUiStyle(value, animate = true) {
   const next = normalizeUiStyle(value);
-  if (next === uiStyle && animate) return;
+  const resolved = resolveUiStyle(next);
+  if (next === uiStyle && resolved === lastResolvedAutoUiStyle && animate) return;
   uiStyle = next;
+  lastResolvedAutoUiStyle = resolved;
   const applied = switchUiStyle(next, animate);
   persistSettings();
   return applied;
 }
+
+window.addEventListener('resize', () => {
+  if (uiStyle !== 'auto') return;
+  const resolved = resolveUiStyle('auto');
+  if (resolved !== lastResolvedAutoUiStyle) {
+    lastResolvedAutoUiStyle = resolved;
+    void switchUiStyle('auto', false);
+  }
+});
+
+window.addEventListener('message', (event) => {
+  const data = event?.data;
+  if (data && data.action === 'setDeviceViewMode' && typeof data.mode === 'string') {
+    const map = { Auto: 'auto', auto: 'auto', Desktop: 'macos', macOS: 'macos', macos: 'macos', iOS: 'ios', Mobile: 'ios', ios: 'ios', iPadOS: 'ipados', Tablet: 'ipados', ipados: 'ipados', tvOS: 'tvos', TV: 'tvos', tvos: 'tvos' };
+    const mapped = map[data.mode];
+    if (mapped) setUiStyle(mapped, false);
+  }
+});
 
 // A font or weight swap changes text metrics without changing a line box's
 // width, which is the only thing LyricsView keys its fill geometry cache on.
@@ -2004,6 +2027,8 @@ function applyPersistedSettings() {
     return;
   }
   if (!saved || typeof saved !== 'object') {
+    setUiStyle('auto', false);
+    setIosAirplayIcon('airplay');
     setLineBlur(lineBlur);
     setAccelerateFill(accelerateFill);
     return;
@@ -2015,6 +2040,8 @@ function applyPersistedSettings() {
   }
   if (typeof saved.iosAirplayIcon === 'string') {
     setIosAirplayIcon(saved.iosAirplayIcon);
+  } else {
+    setIosAirplayIcon('airplay');
   }
   if (typeof saved.iosAirplayCustomLabel === 'string') {
     iosAirplayCustomLabel = saved.iosAirplayCustomLabel;
@@ -4029,7 +4056,7 @@ function buildSettingsContent() {
     ),
     sheetHeading('Window', 'window'),
     sheetGroup(
-      ...(uiStyle === 'ios'
+      ...(resolveUiStyle(uiStyle) === 'ios'
         ? (() => {
             const customLabelRow = sheetTextRow(
               'Custom device label',

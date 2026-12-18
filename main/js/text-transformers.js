@@ -120,3 +120,20 @@ export function lowercase(text) {
   if (!text) return text;
   return text.toLowerCase();
 }
+
+// --- Explicit Lyrics Profanity Filter (#71) ---
+const PROFANITY_LIST = [
+  'fuck', 'fucking', 'fucked', 'fucker', 'motherfucker', 'shit', 'shitting',
+  'shitty', 'bitch', 'bitches', 'bitching', 'asshole', 'bastard', 'dick',
+  'pussy', 'cunt', 'cock', 'whore', 'slut', 'damn', 'goddamn', 'nigga',
+  'niggas', 'nigger', 'faggot', 'retard', 'retarded', 'bullshit',
+];
+const PROFANITY_REGEX = new RegExp(`\\b(${PROFANITY_LIST.join('|')})\\b`, 'gi');
+
+export function filterProfanity(text) {
+  if (!text || typeof text !== 'string') return text;
+  return text.replace(PROFANITY_REGEX, (match) => {
+    if (match.length <= 2) return '*'.repeat(match.length);
+    return match[0] + '*'.repeat(match.length - 2) + match[match.length - 1];
+  });
+}

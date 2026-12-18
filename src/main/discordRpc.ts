@@ -30,47 +30,80 @@ let client = null;
 let isConnected = false;
 let currentActivity = null;
 let reconnectTimer = null;
+let reconnectAttempts = 0;
+let isConnecting = false;
 let lastActivityError = '';
 
 const artworkCache = new Map();
 let artworkFetchInFlight = null;
 
-export function initDiscordRPC() {
-  if (!ENABLED) return;
-  if (client) return;
+function createClient() {
+  if (client) {
+    try { client.removeAllListeners?.(); } catch { }
+    try { client.destroy?.().catch?.(() => { }); } catch { }
+    client = null;
+  }
 
   client = new Client({ clientId: CLIENT_ID });
 
   client.on('ready', () => {
     isConnected = true;
+    isConnecting = false;
+    reconnectAttempts = 0;
+    lastSentKey = '';
     console.log('[Discord RPC] Connected as', client.user?.username || 'User');
     if (currentActivity) {
       setActivity(currentActivity);
     }
   });
 
-  client.on('disconnected', () => {
+  const handleDisconnect = (reason = 'disconnected') => {
+    const wasConnected = isConnected;
     isConnected = false;
-    console.log('[Discord RPC] Disconnected');
-    scheduleReconnect();
-  });
+    isConnecting = false;
+    if (wasConnected) {
+      console.log(`[Discord RPC] Disconnected (${reason}) — will reconnect automatically`);
+    }
+    scheduleReconnect(true);
+  };
 
+  client.on('disconnected', () => handleDisconnect('disconnected'));
+  client.on('close', () => handleDisconnect('close'));
+  client.on('error', (err) => {
+    console.warn('[Discord RPC] Client error:', err?.message || err);
+    handleDisconnect('error');
+  });
+}
+
+export function initDiscordRPC() {
+  if (!ENABLED) return;
+  if (client) return;
+  createClient();
   tryConnect();
 }
 
-function scheduleReconnect() {
-  if (reconnectTimer) return;
+function scheduleReconnect(recreateClient = false) {
+  if (!ENABLED || reconnectTimer) return;
+  const delayMs = Math.min(20000, 3000 * Math.pow(1.6, reconnectAttempts));
+  reconnectAttempts = Math.min(reconnectAttempts + 1, 6);
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
+    if (recreateClient || !client) {
+      createClient();
+    }
     tryConnect();
-  }, 15000);
+  }, delayMs);
 }
 
 function tryConnect() {
-  if (!client) return;
+  if (!ENABLED || isConnecting) return;
+  if (!client) createClient();
+  isConnecting = true;
   client.login().catch((err) => {
-    console.warn('[Discord RPC] Login failed (Discord may not be running):', err.message);
-    scheduleReconnect();
+    isConnecting = false;
+    isConnected = false;
+    console.warn('[Discord RPC] Login failed (Discord may not be running):', err?.message || err);
+    scheduleReconnect(true);
   });
 }
 
@@ -334,9 +367,14 @@ export function setActivity(data) {
     };
 
     client.user.setActivity(activity).catch((err) => {
-      if (err?.message && err.message !== lastActivityError) {
-        lastActivityError = err.message;
-        console.warn('[Discord RPC] Error setting activity:', err.message);
+      const msg = err?.message || '';
+      if (msg && msg !== lastActivityError) {
+        lastActivityError = msg;
+        console.warn('[Discord RPC] Error setting activity:', msg);
+      }
+      if (/closed|destroyed|pipe|socket|EPIPE|ENOENT|connection/i.test(msg)) {
+        isConnected = false;
+        scheduleReconnect(true);
       }
     });
   });

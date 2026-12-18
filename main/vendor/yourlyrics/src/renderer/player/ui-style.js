@@ -1,14 +1,42 @@
 export const uiStyleOptions = [
+  { value: 'auto', label: 'Auto (Device)' },
   { value: 'macos', label: 'macOS' },
   { value: 'tvos', label: 'tvOS' },
   { value: 'ios', label: 'iOS' },
   { value: 'ipados', label: 'iPadOS' }
 ];
 
+export function detectDeviceUiStyle(
+  width = typeof window !== 'undefined' ? window.innerWidth : 1280,
+  height = typeof window !== 'undefined' ? window.innerHeight : 800,
+  ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+) {
+  const isTouch = typeof window !== 'undefined' && (
+    window.matchMedia?.('(pointer: coarse)')?.matches || (navigator.maxTouchPoints || 0) > 0
+  );
+  const isMobileUa = /iPhone|iPod|Android.*Mobile|Windows Phone|Mobile/i.test(ua);
+  const isTabletUa = /iPad|Android(?!.*Mobile)|Tablet/i.test(ua) || (/Macintosh/i.test(ua) && isTouch);
+  const isTvUa = /TV|SmartTV|AppleTV|CrKey|Roku|Tizen|Web0S/i.test(ua);
+
+  if (isTvUa) return 'tvos';
+  if (width <= 700 || (isMobileUa && width <= 900)) return 'ios';
+  if (isTabletUa && width <= 1180) return 'ipados';
+  if (isTouch && width <= 1024 && height > width * 0.65) return 'ipados';
+  return 'macos';
+}
+
+export const resolveUiStyle = (value, width, height, ua) => {
+  const normalized = normalizeUiStyle(value);
+  return normalized === 'auto' ? detectDeviceUiStyle(width, height, ua) : normalized;
+};
+
 // iPadOS is the iOS player in a freely resizable window. Its layout rules are
 // the iOS ones, so the body keeps that style and a variant marks the tablet
 // behaviour (two columns once the window is wider than it is tall).
-export const uiStyleLayout = value => value === 'ipados' ? 'ios' : value;
+export const uiStyleLayout = value => {
+  const resolved = resolveUiStyle(value);
+  return resolved === 'ipados' ? 'ios' : resolved;
+};
 
 export const normalizeUiStyle = value => uiStyleOptions.some(option => option.value === value) ? value : 'macos';
 

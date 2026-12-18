@@ -940,8 +940,11 @@ document.addEventListener('DOMContentLoaded', () => {
       else i.classList.remove('am-nav-active');
     });
 
-    // Update mobile bottom nav
-    mobNavBtns.forEach(btn => {
+    // Update mobile bottom nav (Solarium LiquidGlassTabBar + legacy buttons)
+    if (window.lyricsflowMobileTabBar) {
+      window.lyricsflowMobileTabBar.setSelectedKey(pageId, !options.skipTransition);
+    }
+    document.querySelectorAll('.am-mob-nav-btn').forEach(btn => {
       if (btn.dataset.page === pageId) btn.classList.add('am-mob-active');
       else btn.classList.remove('am-mob-active');
     });
@@ -1122,6 +1125,8 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Attach nav item clicks
+  window.__lyricsflowSwitchPage = switchPage;
+
   navItems.forEach(item => {
     item.addEventListener('click', () => switchPage(item.dataset.page));
   });

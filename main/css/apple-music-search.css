@@ -2135,7 +2135,7 @@
     box-sizing: border-box;
   }
 
-  .am-mob-nav-btn {
+  .am-mob-nav-btn:not(.solarium-tabbar__item) {
     background: transparent;
     border: none;
     color: rgba(255, 255, 255, 0.55);
@@ -2152,30 +2152,39 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  .am-mob-nav-btn svg {
+  .am-mob-nav-btn:not(.solarium-tabbar__item) svg {
     width: 21px;
     height: 21px;
     transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   }
 
-  .am-mob-nav-btn span {
+  .am-mob-nav-btn:not(.solarium-tabbar__item) span {
     font-size: 0.65rem;
     font-weight: 600;
     letter-spacing: -0.01em;
   }
 
-  .am-mob-nav-btn:active {
+  .am-mob-nav-btn:not(.solarium-tabbar__item):active {
     transform: scale(0.92);
   }
 
-  .am-mob-nav-btn.am-mob-active {
+  .am-mob-nav-btn.am-mob-active:not(.solarium-tabbar__item) {
     background: rgba(255, 255, 255, 0.14);
     color: #0A84FF;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
   }
 
-  .am-mob-nav-btn.am-mob-active svg {
+  .am-mob-nav-btn.am-mob-active:not(.solarium-tabbar__item) svg {
     transform: scale(1.06);
+  }
+
+  .am-solarium-nav-dock {
+    width: 100%;
+    pointer-events: none;
+  }
+
+  .am-solarium-nav-dock > * {
+    pointer-events: auto;
   }
 
   /* 3. Mobile Category Filter Tabs for Search View */
@@ -2557,8 +2566,8 @@
   background: transparent !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  border-color: transparent !important;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.68) !important;
+  border: 0 !important;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.25), 0 2px 8px rgba(0, 0, 0, 0.12) !important;
   overflow: visible !important;
 }
 

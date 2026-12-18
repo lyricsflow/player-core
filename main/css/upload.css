@@ -370,7 +370,7 @@ body.am-has-artist-tint {
   overflow-y: auto;
   overflow-x: hidden;
   background: var(--am-page-theme-bg, #0a0a0a);
-  transition: background 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background 0.6s cubic-bezier(0.22, 1, 0.36, 1), color 0.6s ease, border-color 0.6s ease;
 }
 
 /* ── Subtle Animated Background (Mix of both) ── */
@@ -3046,8 +3046,60 @@ body.am-has-artist-tint {
    RESIZABLE SIDEBAR & MINI-RAIL ICON MODE
    ══════════════════════════════════════════════════ */
 .am-sidebar {
-  position: relative !important;
-  transition: width 0.18s cubic-bezier(0.16, 1, 0.3, 1), flex 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  position: relative;
+  transition: width 0.18s cubic-bezier(0.16, 1, 0.3, 1), flex 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (max-width: 900px) {
+  .am-layout {
+    grid-template-columns: 1fr !important;
+    grid-template-rows: 1fr !important;
+    height: 100dvh !important;
+    min-height: 100dvh !important;
+    width: 100vw !important;
+    overflow: hidden !important;
+  }
+
+  .am-sidebar {
+    position: fixed !important;
+    top: 0 !important;
+    left: -100% !important;
+    width: min(280px, 84vw) !important;
+    max-width: 280px !important;
+    height: 100dvh !important;
+    z-index: 2000 !important;
+    transform: none !important;
+    transition: left 0.35s cubic-bezier(0.16, 1, 0.3, 1), right 0.35s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  }
+
+  .am-sidebar.open {
+    left: 0 !important;
+  }
+
+  [dir="rtl"] .am-sidebar {
+    left: auto !important;
+    right: -100% !important;
+  }
+
+  [dir="rtl"] .am-sidebar.open {
+    right: 0 !important;
+  }
+
+  .am-sidebar-resizer {
+    display: none !important;
+  }
+
+  .am-main {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 100dvh !important;
+    min-height: 100dvh !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
 }
 
 .am-sidebar-resizer {

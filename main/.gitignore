@@ -106,6 +106,8 @@ icons/temp
 temp/
 *.m4a
 *.mp4
+!images/preview-en.mp4
+!images/preview-ar.mp4
 *.zip
 *.tar
 

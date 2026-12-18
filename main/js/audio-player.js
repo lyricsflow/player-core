@@ -91,6 +91,13 @@ export default class AudioPlayer {
     // Transition parameters
     this.crossfadeDuration = 0;
     this._crossfadeTriggered = false;
+    this.gaplessPlayback = true;
+    this._gaplessTriggered = false;
+
+    // ReplayGain / Loudness Normalization (LUFS)
+    this.loudnessNormalization = false;
+    this.targetLufs = -14;
+    this._currentLufs = -14;
 
     // Events
     this.onLoadedMetadata = null;
@@ -102,6 +109,7 @@ export default class AudioPlayer {
     this.onError = null;
     this.onPositionUpdate = null;
     this.onCrossfadeTrigger = null;
+    this.onGaplessTrigger = null;
 
     this._bindChannelEvents(this.audioA, 'A');
     this._bindChannelEvents(this.audioB, 'B');
@@ -128,6 +136,22 @@ export default class AudioPlayer {
             this._crossfadeTriggered = true;
             if (this.onCrossfadeTrigger) this.onCrossfadeTrigger();
           }
+        } else if (
+          this.gaplessPlayback &&
+          this.crossfadeDuration === 0 &&
+          !this._gaplessTriggered &&
+          this.repeatMode !== 2 &&
+          this.duration > 1000
+        ) {
+          const remaining = (this.duration - pos) / 1000;
+          if (remaining <= 0.18 && remaining > 0) {
+            this._gaplessTriggered = true;
+            if (this.onGaplessTrigger) this.onGaplessTrigger();
+          }
+        }
+
+        if (this.loudnessNormalization) {
+          this._updateLoudnessNormalization();
         }
       }
     }, 100);
@@ -164,7 +188,19 @@ export default class AudioPlayer {
     for (let i = 0; i < this.eqNodes.length - 1; i++) {
       this.eqNodes[i].connect(this.eqNodes[i + 1]);
     }
-    this.eqNodes[this.eqNodes.length - 1].connect(this.masterGain);
+    this.normGain = this.audioContext.createGain();
+    this.normGain.gain.value = 1;
+
+    this.limiter = this.audioContext.createDynamicsCompressor();
+    this.limiter.threshold.value = -1.0;
+    this.limiter.knee.value = 6.0;
+    this.limiter.ratio.value = 12.0;
+    this.limiter.attack.value = 0.003;
+    this.limiter.release.value = 0.15;
+
+    this.eqNodes[this.eqNodes.length - 1].connect(this.normGain);
+    this.normGain.connect(this.limiter);
+    this.limiter.connect(this.masterGain);
     // Beat-detection tap: post-EQ, pre-volume, so detection never depends
     // on how loud the user listens.
     this.eqNodes[this.eqNodes.length - 1].connect(this.analyser);
@@ -222,6 +258,62 @@ export default class AudioPlayer {
     }
   }
 
+  setLoudnessNormalization(enabled, targetLufs = -14) {
+    this.loudnessNormalization = Boolean(enabled);
+    if (Number.isFinite(targetLufs)) {
+      this.targetLufs = Math.max(-24, Math.min(-6, targetLufs));
+    }
+    if (!this.loudnessNormalization && this.normGain) {
+      this.normGain.gain.setTargetAtTime(1, this.audioContext.currentTime, 0.25);
+    }
+  }
+
+  _updateLoudnessNormalization() {
+    if (!this.normGain || !this.analyser || !this.isPlaying) return;
+    this.analyser.getFloatTimeDomainData(this._loudnessData);
+    let sumSq = 0;
+    const len = this._loudnessData.length;
+    for (let i = 0; i < len; i++) {
+      const s = this._loudnessData[i];
+      sumSq += s * s;
+    }
+    const rms = Math.sqrt(sumSq / Math.max(len, 1));
+    if (rms < 1e-4) return; // Ignore near-silence gaps
+    // Approximate integrated LUFS from RMS (-0.691 dB offset)
+    const instantLufs = 20 * Math.log10(rms) - 0.691;
+    this._currentLufs = this._currentLufs * 0.92 + instantLufs * 0.08;
+    const deltaDb = Math.max(-10, Math.min(8, this.targetLufs - this._currentLufs));
+    const targetLinear = Math.pow(10, deltaDb / 20);
+    const tc = targetLinear < this.normGain.gain.value ? 0.35 : 1.2;
+    this.normGain.gain.setTargetAtTime(targetLinear, this.audioContext.currentTime, tc);
+  }
+
+  getCastSupport() {
+    const a = this.audio;
+    return {
+      airplay: typeof a?.webkitShowPlaybackTargetPicker === 'function',
+      remotePlayback: typeof a?.remote?.prompt === 'function',
+    };
+  }
+
+  async openCastPicker() {
+    const a = this.audio;
+    if (!a) return { ok: false, reason: 'No active audio element' };
+    if (typeof a.webkitShowPlaybackTargetPicker === 'function') {
+      a.webkitShowPlaybackTargetPicker();
+      return { ok: true, method: 'airplay' };
+    }
+    if (a.remote && typeof a.remote.prompt === 'function') {
+      try {
+        await a.remote.prompt();
+        return { ok: true, method: 'remote-playback' };
+      } catch (err) {
+        return { ok: false, reason: err?.message || 'Cast cancelled or unavailable' };
+      }
+    }
+    return { ok: false, reason: 'AirPlay / Chromecast is not supported in this browser.' };
+  }
+
   _applyPlaybackRate(audioEl) {
     if (!audioEl) return;
     const rate = this.playbackRate;
@@ -272,6 +364,7 @@ export default class AudioPlayer {
   setSource(url) {
     this._silenceChannel(this._inactiveAudio, this._inactiveGain);
     this._crossfadeTriggered = false;
+    this._gaplessTriggered = false;
     this._lastTime = 0;
     this._resetLoudness();
 
@@ -307,22 +400,42 @@ export default class AudioPlayer {
     }
     this._applyPlaybackRate(nextAudio);
 
+    const steps = 64;
+    const fadeInCurve = new Float32Array(steps);
+    const fadeOutCurve = new Float32Array(steps);
+    const startPrev = prevGain.gain.value;
+    for (let i = 0; i < steps; i++) {
+      const t = i / (steps - 1);
+      // Equal-power sine/cosine crossfade prevents a volume dip at midpoint
+      fadeInCurve[i] = Math.sin(t * Math.PI * 0.5);
+      fadeOutCurve[i] = Math.cos(t * Math.PI * 0.5) * startPrev;
+    }
+
     nextGain.gain.cancelScheduledValues(now);
     nextGain.gain.setValueAtTime(0, now);
-    nextGain.gain.linearRampToValueAtTime(1, now + dur);
+    if (dur > 0.02) {
+      nextGain.gain.setValueCurveAtTime(fadeInCurve, now, dur);
+    } else {
+      nextGain.gain.setValueAtTime(1, now);
+    }
 
     this.currentChannel = this.currentChannel === 'A' ? 'B' : 'A';
     this._crossfadeTriggered = false;
+    this._gaplessTriggered = false;
 
     nextAudio.play().catch(e => console.warn('Crossfade play failed:', e));
 
     prevGain.gain.cancelScheduledValues(now);
-    prevGain.gain.setValueAtTime(prevGain.gain.value, now);
-    prevGain.gain.linearRampToValueAtTime(0, now + dur);
+    prevGain.gain.setValueAtTime(startPrev, now);
+    if (dur > 0.02) {
+      prevGain.gain.setValueCurveAtTime(fadeOutCurve, now, dur);
+    } else {
+      prevGain.gain.setValueAtTime(0, now);
+    }
 
     setTimeout(() => {
       this._silenceChannel(prevAudio, prevGain);
-    }, (dur + 0.1) * 1000);
+    }, (dur + 0.12) * 1000);
   }
 
   /**

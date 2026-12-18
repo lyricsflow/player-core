@@ -1,7 +1,7 @@
 import { showToast } from './toast.js';
 import { aeroConfirm, aeroPrompt } from './aero-dialog.js';
 import { settingsManager, LYRICS_SOURCE_PROVIDER_DEFINITIONS } from "./settings-manager.js";
-import { EQ_BANDS, EQ_PRESETS } from "./equalizer-presets.js";
+import { EQ_BANDS, EQ_PRESETS, getAllEqPresets, loadCustomEqPresets, saveCustomEqPreset, deleteCustomEqPreset } from "./equalizer-presets.js";
 import { generateTTML } from "./ttml-parser.js";
 import { LyricsObject, convertToSyllable } from "./lyrics-applyer.js";
 import { GeniusService } from "./genius-service.js";
@@ -373,6 +373,10 @@ class SettingsUI {
   }
 
   renderAppearance(container) {
+    this.addGroup(container, "Device & Layout");
+    const layoutCard = this.createCard(container);
+    this.addDropdown(layoutCard, "Device View Mode", "Auto switches between iOS (mobile), iPadOS (tablet), and Desktop layouts automatically.", "deviceViewMode", ["Auto", "Desktop", "iOS", "iPadOS", "tvOS"]);
+
     this.addGroup(container, "Typography");
     const fontCard = this.createCard(container);
     this.addToggle(fontCard, "Custom Font", "Use a custom font face instead of the default typography.", "customFontEnabled", (val) => {
@@ -418,6 +422,7 @@ class SettingsUI {
     this.addGroup(container, "Lyrics Layout & Style");
     const lyricsStyleCard = this.createCard(container);
     this.addToggle(lyricsStyleCard, "Right Align Lyrics", "Align lyric lines to the right edge of the screen.", "rightAlignLyrics");
+    this.addToggle(lyricsStyleCard, "Explicit Lyrics Filter", "Mask explicit/profane words in displayed lyrics.", "profanityFilter");
     this.addDropdown(lyricsStyleCard, "Meme Format Override", "Apply funny formatting to current lyrics.", "memeFormat", ["Off", "UPPERCASE", "lowercase", "Weeb (・`ω´・)", "Gibberish (Wenomechainsama)"]);
 
     this.addGroup(container, "Credits & Info");
@@ -451,9 +456,17 @@ class SettingsUI {
       "Dolby Atmos / Spatial",
       "High Quality (AAC 256k)"
     ]);
-    this.addSlider(audioCard, "Crossfade duration", "Blend tracks smoothly at transition points.", "crossfadeDuration", 0, 10, 0.5, (v) => {
+    this.addToggle(audioCard, "Gapless Playback", "Pre-buffer the next track for seamless zero-silence transitions.", "gaplessPlayback");
+    this.addSlider(audioCard, "Crossfade duration", "Equal-power blend between tracks (0–12s).", "crossfadeDuration", 0, 12, 0.5, (v) => {
       return v === 0 ? "Off" : `${v}s`;
     });
+    this.addToggle(audioCard, "Loudness Normalization (-14 LUFS)", "Keep volume consistent across quiet and loud tracks with a built-in limiter.", "loudnessNormalization");
+
+    const castBtn = document.createElement("button");
+    castBtn.className = "lf-btn";
+    castBtn.textContent = "AirPlay / Cast";
+    castBtn.onclick = () => window.lyricsflowFeatures?.openCastPicker?.();
+    this.addRow(audioCard, "Cast Audio", "Stream audio to AirPlay, Chromecast, or remote speakers.", castBtn);
 
     this.addGroup(container, "Sleek Mixing Board (Equalizer)");
     const eqCard = this.createCard(container);
@@ -468,13 +481,99 @@ class SettingsUI {
     const sel = document.createElement("select");
     sel.className = "lf-select";
 
-    Object.keys(EQ_PRESETS).forEach(p => {
-      const o = document.createElement("option");
-      o.value = p; o.textContent = p;
-      sel.appendChild(o);
-    });
+    const rebuildPresetOptions = () => {
+      const prev = sel.value;
+      sel.innerHTML = "";
+      const all = getAllEqPresets();
+      Object.keys(all).forEach(p => {
+        const o = document.createElement("option");
+        o.value = p; o.textContent = p in EQ_PRESETS ? p : `★ ${p}`;
+        sel.appendChild(o);
+      });
+      if (prev && all[prev]) sel.value = prev;
+    };
+    rebuildPresetOptions();
     presetRow.appendChild(sel);
+
+    const savePresetBtn = document.createElement("button");
+    savePresetBtn.type = "button";
+    savePresetBtn.className = "lf-btn";
+    savePresetBtn.textContent = "Save";
+    savePresetBtn.style.marginLeft = "6px";
+    savePresetBtn.onclick = async () => {
+      const name = await aeroPrompt({ title: "Save EQ Preset", message: "Enter a name for this preset:", placeholder: "My Preset" });
+      if (!name) return;
+      if (saveCustomEqPreset(name, settingsManager.get("eqGains") || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0])) {
+        rebuildPresetOptions();
+        sel.value = name.trim();
+        showToast({ message: `Saved EQ preset "${name.trim()}".` });
+      }
+    };
+    const delPresetBtn = document.createElement("button");
+    delPresetBtn.type = "button";
+    delPresetBtn.className = "lf-btn";
+    delPresetBtn.textContent = "Delete";
+    delPresetBtn.style.marginLeft = "4px";
+    delPresetBtn.onclick = () => {
+      const custom = loadCustomEqPresets();
+      if (!(sel.value in custom)) {
+        showToast({ message: "Built-in presets cannot be deleted." });
+        return;
+      }
+      const name = sel.value;
+      const oldGains = [...custom[name]];
+      deleteCustomEqPreset(name);
+      rebuildPresetOptions();
+      showToast({
+        message: `Deleted preset "${name}"`,
+        actionLabel: "Undo",
+        onUndo: () => {
+          saveCustomEqPreset(name, oldGains);
+          rebuildPresetOptions();
+          sel.value = name;
+        },
+      });
+    };
+    presetRow.append(savePresetBtn, delPresetBtn);
     container.appendChild(presetRow);
+
+    // Live SVG frequency response curve (#103)
+    const curveWrap = document.createElement("div");
+    curveWrap.style.cssText = "width:100%;height:56px;margin:8px 0 4px;border-radius:10px;background:rgba(255,255,255,0.04);overflow:hidden;";
+    const curveSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    curveSvg.setAttribute("viewBox", "0 0 360 56");
+    curveSvg.setAttribute("preserveAspectRatio", "none");
+    curveSvg.style.cssText = "width:100%;height:100%;display:block;";
+    const midLine = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    midLine.setAttribute("x1", "0"); midLine.setAttribute("x2", "360");
+    midLine.setAttribute("y1", "28"); midLine.setAttribute("y2", "28");
+    midLine.setAttribute("stroke", "rgba(255,255,255,0.12)");
+    midLine.setAttribute("stroke-dasharray", "3 3");
+    const curvePath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    curvePath.setAttribute("fill", "none");
+    curvePath.setAttribute("stroke", "#fa2d48");
+    curvePath.setAttribute("stroke-width", "2.2");
+    curvePath.setAttribute("stroke-linecap", "round");
+    curveSvg.append(midLine, curvePath);
+    curveWrap.appendChild(curveSvg);
+    container.appendChild(curveWrap);
+
+    const updateCurve = (gains) => {
+      const pts = gains.map((g, idx) => {
+        const x = (idx / (EQ_BANDS.length - 1)) * 340 + 10;
+        const y = 28 - (Math.max(-12, Math.min(12, Number(g) || 0)) / 12) * 22;
+        return [x, y];
+      });
+      let d = `M ${pts[0][0]} ${pts[0][1]}`;
+      for (let i = 1; i < pts.length; i++) {
+        const xc = (pts[i - 1][0] + pts[i][0]) / 2;
+        const yc = (pts[i - 1][1] + pts[i][1]) / 2;
+        d += ` Q ${pts[i - 1][0]} ${pts[i - 1][1]}, ${xc} ${yc}`;
+      }
+      d += ` T ${pts[pts.length - 1][0]} ${pts[pts.length - 1][1]}`;
+      curvePath.setAttribute("d", d);
+    };
+    updateCurve(settingsManager.get("eqGains") || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
     const slidersContainer = document.createElement("div");
     slidersContainer.className = "lf-eq-sliders-container solarium-eq-container";
@@ -527,6 +626,7 @@ class SettingsUI {
         const newGains = [...(settingsManager.get("eqGains") || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0])];
         newGains[i] = v;
         settingsManager.set("eqGains", newGains);
+        updateCurve(newGains);
       });
 
       sliders.push({ slider, valLabel });
@@ -538,9 +638,10 @@ class SettingsUI {
     });
 
     sel.onchange = () => {
-      const preset = EQ_PRESETS[sel.value];
+      const preset = getAllEqPresets()[sel.value];
       if (preset) {
         settingsManager.set("eqGains", [...preset]);
+        updateCurve(preset);
         preset.forEach((gain, i) => {
           if (sliders[i]) {
             sliders[i].slider.setValue(gain, true);
@@ -839,6 +940,22 @@ my-extension.zip/
       <span>Join Discord Server</span>
     `;
     this.addRow(communityCard, "Discord Community", "Get support, share custom lyrics, and suggest new features.", discordBtn);
+
+    this.addGroup(container, "Library, Stats & Sharing");
+    const toolsCard = this.createCard(container);
+    const makeActionBtn = (label, fn) => {
+      const b = document.createElement("button");
+      b.className = "lf-btn";
+      b.textContent = label;
+      b.onclick = fn;
+      return b;
+    };
+    this.addRow(toolsCard, "Move & Transfer Playlists", "Export playlists (JSON, M3U8, CSV) or import tracks from another app.", makeActionBtn("Open Transfer", () => window.lyricsflowFeatures?.openPlaylistTransferModal?.()));
+    this.addRow(toolsCard, "Listening History & Stats", "Search recently played tracks and view top artists, tracks, and peak hours.", makeActionBtn("View Stats", () => window.lyricsflowFeatures?.openHistoryAndStatsModal?.()));
+    this.addRow(toolsCard, "QR Code Sharing", "Generate a scannable QR code for the current LyricsFlow page.", makeActionBtn("Show QR", () => window.lyricsflowFeatures?.showQRCodeModal?.()));
+    this.addRow(toolsCard, "Local Profiles", "Create and switch between separate local settings and history profiles.", makeActionBtn("Manage Profiles", () => window.lyricsflowFeatures?.openProfilesModal?.()));
+    this.addRow(toolsCard, "Performance Overlay", "Show live FPS, memory heap, audio latency, and buffer (Ctrl+Shift+P).", makeActionBtn("Toggle HUD", () => window.lyricsflowFeatures?.togglePerfOverlay?.()));
+    this.addRow(toolsCard, "Legal & License", "View AGPL-3.0 license, Privacy Policy, and Terms of Use.", makeActionBtn("View Legal", () => window.lyricsflowFeatures?.openLegalModal?.()));
 
     this.addGroup(container, "Developer Mode");
     const devCard = this.createCard(container);

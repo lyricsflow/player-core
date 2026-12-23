@@ -165,6 +165,23 @@ export async function handleOAuthCallback() {
   return false;
 }
 
+if (typeof window !== 'undefined') {
+  window.handleOAuthCallback = handleOAuthCallback;
+  window.handleLyricsFlowToken = (token, hash) => {
+    if (hash) {
+      window.location.hash = String(hash).startsWith('#') ? String(hash) : `#${hash}`;
+    } else if (token) {
+      window.location.hash = `#access_token=${encodeURIComponent(String(token))}`;
+    }
+    return handleOAuthCallback();
+  };
+  window.addEventListener('hashchange', () => {
+    if (window.location.hash && window.location.hash.includes('access_token=')) {
+      handleOAuthCallback();
+    }
+  });
+}
+
 try {
   handleOAuthCallback();
 } catch (_) { }

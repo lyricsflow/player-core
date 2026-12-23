@@ -9,9 +9,43 @@ import { settingsUI } from './settings-ui.js';
 import { escapeHTML, cleanArtworkUrl } from './security-utils.js';
 import { initDropdowns, closeMenu } from "https://nurislamaibekuly.github.io/aeroui/src/components/dropdown/dropdown.js";
 import { aeroAlert } from "./aero-dialog.js";
+import {
+  mountAuthWall,
+  getSavedAccounts,
+  upsertSavedAccount,
+  removeSavedAccount,
+  canAddAnotherAccount,
+  MAX_ACCOUNTS,
+} from "./auth-ui.js";
+import {
+  runSerializedProfileSwitch,
+  hasGuestDataToPort,
+  portGuestDataToProfile,
+  saveProfileSnapshot,
+  isEpochCurrent,
+} from "./profile-data-port.js";
 import { LiquidGlassSwitch } from "../vendor/yourlyrics/src/renderer/solarium/switch.js";
 import { LiquidGlassMenuView, LiquidGlassSheetView } from "../vendor/yourlyrics/src/renderer/solarium/index.js";
 import { capturePreviewBackdrop } from "./preview-player.js";
+import {
+  getTasteSnapshot,
+  computeMultiHorizonVectors,
+  getCurrentObsessions,
+  getGenrePreferences,
+  togglePinnedGenre,
+  toggleHiddenGenre,
+  isCleanOnly,
+  setCleanOnly,
+  isPreferAtmosLossless,
+  setPreferAtmosLossless,
+  unmuteArtist,
+  unmuteTrack,
+  clearSuggestLess,
+  getRecommendationMetrics,
+  exportTasteProfileJson,
+  importTasteProfileJson,
+  resetTasteProfile
+} from "./taste-signals.js";
 
 function getApiBase() {
   if (typeof window !== 'undefined' && window.API_BASE) return window.API_BASE;
@@ -91,6 +125,7 @@ export async function handleOAuthCallback() {
         }
 
         setUserAuthSession(bearer, email, userId || (email ? email.split('@')[0] : 'user'));
+        upsertSavedAccount({ id: userId || (email ? email.split('@')[0] : 'user'), email, name, pfp: avatar || DEFAULT_PFP, token: bearer, provider });
         saveUserProfile({ name: name, pfp: avatar || DEFAULT_PFP, email: email, provider: provider });
         syncUserDataFromCloud();
 
@@ -522,7 +557,120 @@ function isLightUiTheme() {
 
 let _oauthMessageListenerAttached = false;
 
+async function startOAuthFlow(provider, btn, setLoading, showAlert) {
+  setLoading(btn, true);
+  try { localStorage.setItem('lf_auth_origin', window.location.origin); } catch (_) {}
+  const isElectronOrFile = window.location.protocol === 'file:' || (navigator.userAgent && navigator.userAgent.includes('Electron'));
+  const redirectUri = isElectronOrFile ? `${getApiBase()}/auth/callback?desktop=1` : `${window.location.origin}/`;
+  let oauthUrl = '';
+  try {
+    const res = await fetch(`${getApiBase()}/v1/auth/oauth-url/${provider}?redirect_to=${encodeURIComponent(redirectUri)}`, { credentials: 'include' });
+    if (res.ok) { const data = await res.json(); oauthUrl = data.url; }
+  } catch (_) {}
+  if (!oauthUrl) {
+    setLoading(btn, false);
+    showAlert('Unable to reach authentication server. Please try again.');
+    return;
+  }
+  if (isElectronOrFile) {
+    setLoading(btn, false);
+    const popup = window.open(oauthUrl, 'LyricsFlow Auth', 'width=540,height=680,menubar=no,toolbar=no');
+    const pollTimer = setInterval(() => {
+      try {
+        if (!popup || popup.closed) clearInterval(pollTimer);
+        else if (popup.location && popup.location.hash && popup.location.hash.includes('access_token=')) {
+          const hash = popup.location.hash;
+          popup.close(); clearInterval(pollTimer);
+          window.location.hash = hash; handleOAuthCallback();
+        }
+      } catch (_) {}
+    }, 500);
+  } else {
+    window.location.href = oauthUrl;
+  }
+}
+
+async function finalizeProfileSignIn({ token, email, userId, name, pfp }) {
+  const hadGuestData = hasGuestDataToPort();
+  if (localStorage.getItem('lyricsflow_guest_mode') === 'true') {
+    saveProfileSnapshot('guest');
+  }
+  await runSerializedProfileSwitch(userId, async (epoch) => {
+    setUserAuthSession(token, email || '', userId);
+    saveUserProfile({ name: name || email, email: email || '', ...(pfp ? { pfp } : {}) });
+    localStorage.removeItem('lyricsflow_guest_mode');
+    await syncUserDataFromCloud();
+    if (!isEpochCurrent(epoch)) return;
+    if (hadGuestData) {
+      const shouldPort = window.confirm('Import your guest listening history & algorithm into this profile?');
+      if (shouldPort && isEpochCurrent(epoch)) {
+        portGuestDataToProfile(userId, { clearGuestAfter: true });
+      }
+    }
+  });
+  removeAuthLock();
+}
+
+export function switchSavedAccount(account) {
+  if (!account || !account.token) return;
+  const userId = account.id || (account.email || '').split('@')[0];
+  upsertSavedAccount(account);
+  finalizeProfileSignIn({
+    token: account.token,
+    email: account.email || '',
+    userId,
+    name: account.name || account.email,
+    pfp: account.pfp || DEFAULT_PFP,
+  });
+}
+
+export function openAddAccountModal() {
+  if (!canAddAnotherAccount()) {
+    aeroAlert({ title: 'Account Limit Reached', message: `You can add up to ${MAX_ACCOUNTS} accounts. Remove an existing profile first.` });
+    return;
+  }
+  mountAuthWall({
+    apiBase: getApiBase(),
+    allowClose: true,
+    onAuthenticated: ({ token, email, userId, name }) => {
+      finalizeProfileSignIn({ token, email, userId, name });
+    },
+    onSwitchAccount: (acc) => switchSavedAccount(acc),
+    onOAuth: startOAuthFlow,
+  });
+}
+
 function renderAuthWall() {
+  if (isUserAuthenticated()) return;
+  if (document.getElementById('lyricsflow-auth-wall')) return;
+  if (!_oauthMessageListenerAttached) {
+    _oauthMessageListenerAttached = true;
+    window.addEventListener('message', (e) => {
+      if (e.origin !== window.location.origin) return;
+      if (e.data && e.data.type === 'oauth_complete' && e.data.hash) {
+        window.location.hash = e.data.hash;
+        handleOAuthCallback();
+      }
+    });
+  }
+  mountAuthWall({
+    apiBase: getApiBase(),
+    allowClose: false,
+    onAuthenticated: ({ token, email, userId, name }) => {
+      finalizeProfileSignIn({ token, email, userId, name });
+    },
+    onSwitchAccount: (acc) => switchSavedAccount(acc),
+    onGuest: () => {
+      localStorage.setItem('lyricsflow_guest_mode', 'true');
+      localStorage.setItem(SETUP_KEY, 'true');
+      saveUserProfile({ name: 'Guest Listener' });
+      removeAuthLock();
+    },
+    onOAuth: startOAuthFlow,
+  });
+}
+
+function _legacyRenderAuthWallUnused() {
   if (isUserAuthenticated()) return;
   let wall = document.getElementById('lyricsflow-auth-wall');
   if (wall) return;
@@ -2806,6 +2954,28 @@ export function openProfileSettingsModal() {
       </button>
     </div>
 
+    <div class="sheet-heading">Your Taste Profile</div>
+    <div class="sheet-group" id="lf-sheet-taste-group">
+      <div class="sheet-row" data-search="taste clean only explicit filter recommendations">
+        <div class="sheet-row__copy">
+          <span class="sheet-row__title">Clean Only Filter</span>
+          <span class="sheet-row__sub">Hide explicit tracks from recommendations and mixes</span>
+        </div>
+        <div id="lf-taste-clean-switch"></div>
+      </div>
+      <div class="sheet-row" data-search="taste atmos lossless quality edition prefer">
+        <div class="sheet-row__copy">
+          <span class="sheet-row__title">Prefer Dolby Atmos / Lossless</span>
+          <span class="sheet-row__sub">Pick highest-fidelity editions when deduplicating</span>
+        </div>
+        <div id="lf-taste-atmos-switch"></div>
+      </div>
+      <div class="sheet-row" id="lf-taste-summary-row" data-search="taste top artists streaks era histogram metrics"></div>
+      <div class="sheet-row" id="lf-taste-genres-row" data-search="taste pinned hidden genres"></div>
+      <div class="sheet-row" id="lf-taste-muted-row" data-search="taste muted suggest less unmute"></div>
+      <div class="sheet-row" id="lf-taste-actions-row" data-search="taste export import reset json"></div>
+    </div>
+
     <div class="sheet-heading">About</div>
     <div class="sheet-group">
       <div class="sheet-row lf-sheet-about-row" data-search="about lyricsflow version build">
@@ -2865,6 +3035,199 @@ export function openProfileSettingsModal() {
   });
 
   // Profile avatar & name
+  const renderTasteProfileRows = () => {
+    const snap = getTasteSnapshot();
+    const { short7d, medium30d, longAll } = computeMultiHorizonVectors();
+    const obsessions = getCurrentObsessions(5);
+    const genrePrefs = getGenrePreferences();
+    const metrics = getRecommendationMetrics();
+    const artistsMap = snap.rollups?.artists || {};
+    const topByVec = (vec) => [...vec.artists.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([k]) => artistsMap[k]?.name || k.replace(/^name:/, ''))
+      .join(', ') || '—';
+
+    const cleanHost = root.querySelector('#lf-taste-clean-switch');
+    if (cleanHost && !cleanHost.dataset.wired) {
+      cleanHost.dataset.wired = '1';
+      const sw = new LiquidGlassSwitch({
+        isOn: Boolean(isCleanOnly()),
+        onTintColor: '#34c759',
+        thumbTintColor: '#ffffff',
+        deferGlass: true,
+        onCapture: (ctx, { captureLeft, captureTop, captureWidth, captureHeight }) => {
+          ctx.save();
+          ctx.fillStyle = isLight() ? '#ffffff' : '#2c2c2e';
+          ctx.fillRect(captureLeft, captureTop, captureWidth, captureHeight);
+          ctx.restore();
+        },
+      });
+      sw.element.setAttribute('aria-label', 'Clean Only');
+      sw.element.addEventListener('change', () => setCleanOnly(sw.isOn));
+      sw.appendTo(cleanHost);
+    }
+
+    const atmosHost = root.querySelector('#lf-taste-atmos-switch');
+    if (atmosHost && !atmosHost.dataset.wired) {
+      atmosHost.dataset.wired = '1';
+      const sw = new LiquidGlassSwitch({
+        isOn: Boolean(isPreferAtmosLossless()),
+        onTintColor: '#34c759',
+        thumbTintColor: '#ffffff',
+        deferGlass: true,
+        onCapture: (ctx, { captureLeft, captureTop, captureWidth, captureHeight }) => {
+          ctx.save();
+          ctx.fillStyle = isLight() ? '#ffffff' : '#2c2c2e';
+          ctx.fillRect(captureLeft, captureTop, captureWidth, captureHeight);
+          ctx.restore();
+        },
+      });
+      sw.element.setAttribute('aria-label', 'Prefer Atmos / Lossless');
+      sw.element.addEventListener('change', () => setPreferAtmosLossless(sw.isOn));
+      sw.appendTo(atmosHost);
+    }
+
+    const summaryRow = root.querySelector('#lf-taste-summary-row');
+    if (summaryRow) {
+      const eraCounts = {};
+      Object.values(snap.rollups?.tracks || {}).forEach(tr => {
+        if (tr.releaseYear) {
+          const dec = `${Math.floor(Number(tr.releaseYear) / 10) * 10}s`;
+          eraCounts[dec] = (eraCounts[dec] || 0) + (tr.plays || 1);
+        }
+      });
+      const eraStr = Object.entries(eraCounts).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([e, c]) => `${e} (${c})`).join(' · ') || '—';
+      const streakStr = obsessions.map(o => `${escapeHTML(o.title)} (${o.streakDays}d)`).join(', ') || 'None yet';
+      const totalImpr = Object.values(metrics).reduce((s, m) => s + (m.impressions || 0), 0);
+      const totalPlays = Object.values(metrics).reduce((s, m) => s + (m.plays || 0), 0);
+
+      summaryRow.innerHTML = `
+        <div class="sheet-row__copy" style="gap:4px;font-size:12px;line-height:1.5;">
+          <div><strong>Top Artists (7d):</strong> ${escapeHTML(topByVec(short7d))}</div>
+          <div><strong>Top Artists (30d):</strong> ${escapeHTML(topByVec(medium30d))}</div>
+          <div><strong>Top Artists (All-Time):</strong> ${escapeHTML(topByVec(longAll))}</div>
+          <div><strong>Streaks:</strong> ${streakStr}</div>
+          <div><strong>Eras:</strong> ${escapeHTML(eraStr)}</div>
+          <div><strong>Metrics:</strong> ${totalImpr} impressions · ${totalPlays} plays · ${(snap.events || []).length} events</div>
+        </div>
+      `;
+    }
+
+    const genresRow = root.querySelector('#lf-taste-genres-row');
+    if (genresRow) {
+      const allGenres = Object.keys(snap.rollups?.genres || {}).slice(0, 8);
+      if (allGenres.length === 0) {
+        genresRow.style.display = 'none';
+      } else {
+        genresRow.style.display = '';
+        genresRow.innerHTML = '<div class="sheet-row__copy" style="gap:6px;"><span class="sheet-row__title">Genres (Click: Pin · Shift+Click: Hide)</span><div class="lf-taste-chips" style="display:flex;flex-wrap:wrap;gap:6px;"></div></div>';
+        const wrap = genresRow.querySelector('.lf-taste-chips');
+        allGenres.forEach(g => {
+          const isPinned = genrePrefs.pinned.includes(g);
+          const isHidden = genrePrefs.hidden.includes(g);
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'lf-sheet-upload-btn';
+          btn.textContent = isPinned ? `★ ${g}` : (isHidden ? `✕ ${g}` : g);
+          btn.onclick = (e) => {
+            if (e.shiftKey) toggleHiddenGenre(g);
+            else togglePinnedGenre(g);
+            renderTasteProfileRows();
+          };
+          wrap.appendChild(btn);
+        });
+      }
+    }
+
+    const mutedRow = root.querySelector('#lf-taste-muted-row');
+    if (mutedRow) {
+      const mutedArtists = Object.entries(snap.controls?.muted?.artists || {});
+      const mutedTracks = Object.entries(snap.controls?.muted?.tracks || {});
+      const slTracks = Object.entries(snap.controls?.suggestLess?.tracks || {});
+      if (mutedArtists.length + mutedTracks.length + slTracks.length === 0) {
+        mutedRow.style.display = 'none';
+      } else {
+        mutedRow.style.display = '';
+        mutedRow.innerHTML = '<div class="sheet-row__copy" style="gap:6px;"><span class="sheet-row__title">Muted & Suggest Less</span><div class="lf-taste-muted-chips" style="display:flex;flex-wrap:wrap;gap:6px;"></div></div>';
+        const wrap = mutedRow.querySelector('.lf-taste-muted-chips');
+        mutedArtists.forEach(([k, v]) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'lf-sheet-upload-btn';
+          b.textContent = `Unmute Artist: ${v.label || k}`;
+          b.onclick = () => { unmuteArtist(k); renderTasteProfileRows(); };
+          wrap.appendChild(b);
+        });
+        mutedTracks.forEach(([k, v]) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'lf-sheet-upload-btn';
+          b.textContent = `Unmute Track: ${v.label || k}`;
+          b.onclick = () => { unmuteTrack(k); renderTasteProfileRows(); };
+          wrap.appendChild(b);
+        });
+        slTracks.forEach(([k, v]) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'lf-sheet-upload-btn';
+          b.textContent = `Clear Suggest Less: ${v.label || k}`;
+          b.onclick = () => { clearSuggestLess('tracks', k); renderTasteProfileRows(); };
+          wrap.appendChild(b);
+        });
+      }
+    }
+
+    const actionsRow = root.querySelector('#lf-taste-actions-row');
+    if (actionsRow && !actionsRow.dataset.wired) {
+      actionsRow.dataset.wired = '1';
+      actionsRow.innerHTML = '<div style="display:flex;gap:8px;flex-wrap:wrap;"></div>';
+      const box = actionsRow.firstElementChild;
+
+      const mkBtn = (label, fn) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'lf-sheet-upload-btn';
+        b.textContent = label;
+        b.onclick = fn;
+        return b;
+      };
+
+      box.appendChild(mkBtn('Export Taste JSON', () => {
+        const blob = new Blob([exportTasteProfileJson()], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'lyricsflow-taste-profile.json';
+        a.click();
+        URL.revokeObjectURL(url);
+      }));
+
+      box.appendChild(mkBtn('Import Taste JSON', () => {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = 'application/json';
+        inp.onchange = async () => {
+          const file = inp.files?.[0];
+          if (!file) return;
+          try {
+            importTasteProfileJson(await file.text());
+            renderTasteProfileRows();
+          } catch (err) {
+            await aeroAlert(err?.message || 'Invalid JSON file');
+          }
+        };
+        inp.click();
+      }));
+
+      box.appendChild(mkBtn('Reset Taste Profile', () => {
+        resetTasteProfile();
+        renderTasteProfileRows();
+      }));
+    }
+  };
+  renderTasteProfileRows();
+
   const avatarPreview = root.querySelector('#lf-sheet-avatar-preview');
   const profileNameTitle = root.querySelector('#lf-sheet-profile-name');
   root.querySelectorAll('.lf-sheet-avatar-choice').forEach((btn) => {
@@ -2900,7 +3263,7 @@ export function openProfileSettingsModal() {
   // Account actions
   const launchOAuth = async (provider) => {
     const isElectronOrFile = window.location.protocol === 'file:' || (navigator.userAgent && navigator.userAgent.includes('Electron'));
-    const redirectUri = isElectronOrFile ? 'https://trylyricsflow.com//auth/callback' : `${window.location.origin}/`;
+    const redirectUri = isElectronOrFile ? `${getApiBase()}/auth/callback?desktop=1` : `${window.location.origin}/`;
     try {
       const res = await fetch(`${getApiBase()}/v1/auth/oauth-url/${provider}?redirect_to=${encodeURIComponent(redirectUri)}`, { credentials: 'include' });
       if (res.ok) {

@@ -61,6 +61,25 @@ export async function handleOAuthCallback() {
   if (typeof window === 'undefined') return false;
   const hash = window.location.hash;
   if (hash && (hash.includes('access_token=') || hash.includes('error='))) {
+    // If opened in an external web browser from Electron OAuth callback, hand off to lyricsflow://auth#...
+    const isElectronEnv = window.location.protocol === 'file:' || (navigator.userAgent && navigator.userAgent.includes('Electron'));
+    const qs = new URLSearchParams(window.location.search);
+    const isDesktopCallback =
+      !isElectronEnv &&
+      (qs.get('desktop') === '1' ||
+        qs.get('p') === '/auth/callback' ||
+        window.location.pathname === '/auth/callback');
+
+    if (isDesktopCallback && hash.includes('access_token=')) {
+      const deepLink = `lyricsflow://auth${hash}`;
+      try {
+        window.location.replace(deepLink);
+      } catch (_) {
+        window.location.href = deepLink;
+      }
+      return true;
+    }
+
     try {
       const params = new URLSearchParams(hash.replace(/^#/, ''));
       const token = params.get('access_token');
@@ -561,7 +580,7 @@ async function startOAuthFlow(provider, btn, setLoading, showAlert) {
   setLoading(btn, true);
   try { localStorage.setItem('lf_auth_origin', window.location.origin); } catch (_) {}
   const isElectronOrFile = window.location.protocol === 'file:' || (navigator.userAgent && navigator.userAgent.includes('Electron'));
-  const redirectUri = isElectronOrFile ? `${getApiBase()}/auth/callback?desktop=1` : `${window.location.origin}/`;
+  const redirectUri = isElectronOrFile ? 'https://trylyricsflow.com/auth/callback?desktop=1' : `${window.location.origin}/`;
   let oauthUrl = '';
   try {
     const res = await fetch(`${getApiBase()}/v1/auth/oauth-url/${provider}?redirect_to=${encodeURIComponent(redirectUri)}`, { credentials: 'include' });
@@ -3263,7 +3282,7 @@ export function openProfileSettingsModal() {
   // Account actions
   const launchOAuth = async (provider) => {
     const isElectronOrFile = window.location.protocol === 'file:' || (navigator.userAgent && navigator.userAgent.includes('Electron'));
-    const redirectUri = isElectronOrFile ? `${getApiBase()}/auth/callback?desktop=1` : `${window.location.origin}/`;
+    const redirectUri = isElectronOrFile ? 'https://trylyricsflow.com/auth/callback?desktop=1' : `${window.location.origin}/`;
     try {
       const res = await fetch(`${getApiBase()}/v1/auth/oauth-url/${provider}?redirect_to=${encodeURIComponent(redirectUri)}`, { credentials: 'include' });
       if (res.ok) {

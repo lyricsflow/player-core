@@ -45,6 +45,7 @@ function setupWindowControls() {
       const label = isPinned ? 'Unpin window' : 'Pin window';
       pinButton.setAttribute('aria-label', label);
       pinButton.title = `${label} (Always on Top)`;
+      pinButton._solariumGlass?.requestDraw();
     }
   };
 
@@ -305,6 +306,7 @@ let iosTranslateMenu = null;
 let lyricsToggleGlass = null;
 let translateToggleGlass = null;
 let macosVolumeGlass = null;
+const extraSolariumGlasses = new Set();
 let macosVolumeSlider = null;
 let macosVolumeValue = 0.85;
 const macosVolumeControl = document.querySelector('.macos-volume-control');
@@ -1179,7 +1181,8 @@ function updateAnimatedArt() {
 
     artworkVideo.addEventListener('loadeddata', onReady, { once: true });
     removeArtworkReady = () => artworkVideo.removeEventListener('loadeddata', onReady);
-    const isDirectVideo = /\.mp4(?:[?#]|$)|\/covers\/animated\/|\/animatedart\/mp4/i.test(url);
+    const isHlsUrl = /\.m3u8(?:[?#]|$)/i.test(url);
+    const isDirectVideo = !isHlsUrl && (/\.mp4(?:[?#]|$)|\/covers\/animated\/|\/animatedart\/mp4/i.test(url));
     if (isDirectVideo) {
       artworkVideo.src = url;
       artworkVideo.load();
@@ -1334,6 +1337,8 @@ function applyVolumeFraction(fraction, { fromUser = false, source = null } = {})
   if (source !== 'macos' && macosVolumeSlider && !macosVolumeSlider.isDragging) {
     macosVolumeSlider.setValue(clamped, false);
     macosVolumeGlass?.requestDraw();
+  for (const g of extraSolariumGlasses) g?.requestDraw();
+    for (const g of extraSolariumGlasses) g?.requestDraw();
   }
   if (fromUser && typeof window.app?.setVolume === 'function') {
     lastUserVolumeChangeAt = Date.now();
@@ -1595,7 +1600,8 @@ const switchUiStyle = createUiStyleSwitcher(document.querySelector('.stage'), (r
   if (prevBucket !== nextBucket) {
     setLyricsVisible(lyricsVisibility[nextBucket]);
   }
-  const resize = window.app?.window?.setUiStyle?.(value, { animate: animate && !reducedMotion.matches }).catch(() => {
+  const windowStyleTarget = rawValue === 'auto' ? 'macos' : value;
+  const resize = window.app?.window?.setUiStyle?.(windowStyleTarget, { animate: animate && !reducedMotion.matches }).catch(() => {
     showNotice('Could not resize the window.');
   });
   applyStylePreferences(value);
@@ -3992,6 +3998,7 @@ function buildSettingsContent() {
     { id: 'pronunciation', label: 'Pronunciation' },
     { id: 'artwork', label: 'Artwork' },
     { id: 'lyrics', label: 'Lyrics' },
+    { id: 'providers', label: 'Providers' },
     { id: 'discord', label: 'Discord' },
     { id: 'cache', label: 'Cache' },
     { id: 'about', label: 'About' },
@@ -4180,6 +4187,135 @@ function buildSettingsContent() {
         persistSettings();
       }),
     ),
+    sheetHeading('Lyrics providers', 'providers'),
+    (() => {
+      const LYRICS_PROVIDERS_CATALOG = [
+        { id: 'lyricsflow-community', label: 'LyricsFlow Community' },
+        { id: 'lyricsflow', label: 'LyricsFlow (Apple Music)' },
+        { id: 'paxsenix', label: 'Paxsenix' },
+        { id: 'unison', label: 'Unison' },
+        { id: 'betterlyrics', label: 'Better Lyrics' },
+        { id: 'betterlyrics-qq', label: 'Better Lyrics (QQ Music)' },
+        { id: 'liriqo', label: 'LiriQo' },
+        { id: 'amll-ttml-db', label: 'AMLL TTML DB' },
+        { id: 'lrclib', label: 'LRCLIB' },
+      ];
+      const defaultOrder = LYRICS_PROVIDERS_CATALOG.map(p => p.id);
+      const labelById = Object.fromEntries(LYRICS_PROVIDERS_CATALOG.map(p => [p.id, p.label]));
+      const aliasMap = {
+        lfcommunity: 'lyricsflow-community',
+        custom: 'lyricsflow-community',
+        apple: 'lyricsflow',
+        aml: 'lyricsflow',
+      };
+
+      const readProviderState = () => {
+        let saved = {};
+        try {
+          const raw = localStorage.getItem('lyricsflow_settings');
+          saved = raw ? JSON.parse(raw) : {};
+        } catch {
+          saved = {};
+        }
+        const savedOrder = Array.isArray(saved.lyricsSourceOrder) ? saved.lyricsSourceOrder : [];
+        const order = [];
+        for (const item of savedOrder) {
+          const id = aliasMap[String(item).toLowerCase()] || String(item).toLowerCase();
+          if (labelById[id] && !order.includes(id)) order.push(id);
+        }
+        for (const id of defaultOrder) {
+          if (!order.includes(id)) order.push(id);
+        }
+        const disabled = new Set(
+          (Array.isArray(saved.disabledLyricsSources) ? saved.disabledLyricsSources : [])
+            .map(s => aliasMap[String(s).toLowerCase()] || String(s).toLowerCase())
+            .filter(id => Boolean(labelById[id]))
+        );
+        return { order, disabled };
+      };
+
+      const writeProviderState = (order, disabledSet) => {
+        let saved = {};
+        try {
+          const raw = localStorage.getItem('lyricsflow_settings');
+          saved = raw ? JSON.parse(raw) : {};
+        } catch {
+          saved = {};
+        }
+        saved.lyricsSourceOrder = [...order];
+        saved.disabledLyricsSources = [...disabledSet];
+        try {
+          localStorage.setItem('lyricsflow_settings', JSON.stringify(saved));
+        } catch {}
+        lyricsRequestKey = '';
+        updateLyrics();
+      };
+
+      const group = sheetGroup();
+      const renderProviders = () => {
+        const { order, disabled } = readProviderState();
+        const rows = order.map((id, idx) => {
+          const isEnabled = !disabled.has(id);
+          const row = sheetSwitchRow(`${idx + 1}. ${labelById[id]}`, isEnabled, enabled => {
+            const next = readProviderState();
+            if (enabled) next.disabled.delete(id);
+            else next.disabled.add(id);
+            writeProviderState(next.order, next.disabled);
+            renderProviders();
+          });
+          const controls = document.createElement('div');
+          controls.style.display = 'inline-flex';
+          controls.style.alignItems = 'center';
+          controls.style.gap = '4px';
+          controls.style.marginRight = '8px';
+
+          const makeMoveBtn = (dir, text, label) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = text;
+            btn.setAttribute('aria-label', label);
+            btn.disabled = (dir < 0 && idx === 0) || (dir > 0 && idx === order.length - 1);
+            btn.style.cssText = 'width:26px;height:26px;border-radius:8px;border:1px solid rgba(255,255,255,0.16);background:rgba(255,255,255,0.08);color:inherit;font-size:12px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;';
+            if (btn.disabled) btn.style.opacity = '0.35';
+            btn.addEventListener('click', e => {
+              e.stopPropagation();
+              const next = readProviderState();
+              const cur = next.order.indexOf(id);
+              const target = cur + dir;
+              if (cur < 0 || target < 0 || target >= next.order.length) return;
+              [next.order[cur], next.order[target]] = [next.order[target], next.order[cur]];
+              writeProviderState(next.order, next.disabled);
+              renderProviders();
+            });
+            return btn;
+          };
+
+          controls.append(
+            makeMoveBtn(-1, '↑', `Move ${labelById[id]} up`),
+            makeMoveBtn(1, '↓', `Move ${labelById[id]} down`)
+          );
+          const toggleEl = row.querySelector('.sheet-switch, input, label:last-child') || row.lastElementChild;
+          if (toggleEl && toggleEl.parentNode === row) {
+            row.insertBefore(controls, toggleEl);
+          } else {
+            row.append(controls);
+          }
+          return row;
+        });
+
+        rows.push(
+          sheetButtonRow('Reset provider order', () => {
+            writeProviderState(defaultOrder, new Set());
+            renderProviders();
+            showNotice('Lyrics provider order reset.');
+          })
+        );
+        group.replaceChildren(...rows);
+      };
+
+      renderProviders();
+      return group;
+    })(),
     sheetHeading('Discord', 'discord'),
     sheetGroup(
       sheetSwitchRow('Rich Presence', discordSettings.enabled,
@@ -5349,6 +5485,7 @@ function requestSolariumGlassDraw() {
   iosTranslateToggle?._translateGlass?.requestDraw();
   document.getElementById('lf-dismiss-btn')?._dismissGlass?.requestDraw();
   macosVolumeGlass?.requestDraw();
+  for (const g of extraSolariumGlasses) g?.requestDraw();
   if (macosVolumeSlider?.thumb?.morph > 0) {
     macosVolumeSlider.thumb.glass?.requestDraw();
   }
@@ -5487,25 +5624,11 @@ function teardownTranslateMenu() {
 function createMetadataMenuOptions() {
   return {
     items: [
-      { label: 'Resync lyrics' },
       { label: 'Settings' },
       { label: 'Lyrics' },
     ],
     onSelect: item => {
-      if (item.label === 'Resync lyrics') {
-        if (!window.app?.nowPlaying ||
-          typeof window.app.nowPlaying.refresh !== 'function') {
-          showNotice('Media resync is unavailable.');
-          return;
-        }
-        window.app.nowPlaying.refresh().then(result => {
-          showNotice(result?.ok
-            ? 'Playback position resynced.'
-            : 'Could not resync playback position.');
-        }).catch(() => {
-          showNotice('Could not resync playback position.');
-        });
-      } else if (item.label === 'Settings') {
+      if (item.label === 'Settings') {
         try {
           settingsSheet.setContent(buildSettingsContent);
           void settingsSheet.present();
@@ -5988,6 +6111,136 @@ function mountSolariumCircularControl(solarium, host, key) {
   host[key] = glass;
 }
 
+function createTrafficLightGlassMaterial(solarium) {
+  const base = solarium.LiquidGlass.regular();
+  const material = Object.assign(Object.create(Object.getPrototypeOf(base)), base);
+  const resolveOptics = base.resolveOptics.bind(base);
+  material.backgroundTextureScaleCoefficient = 1.0;
+  material.resolveOptics = (_dark, geometry) => {
+    const opts = resolveOptics(true, geometry);
+    return {
+      ...opts,
+      bg_blurFillDarkenOpacity: 0,
+      bg_blurFillLightenOpacity: 0.02,
+      bg_blurFillNormalOpacity: 0.02,
+      bg_refractionOpacity: 0.52,
+    };
+  };
+  return material;
+}
+
+function makeTrafficLightBackdrop(getColors) {
+  return (context, { captureLeft, captureTop, captureWidth, captureHeight }) => {
+    const { topHex, midHex, glowHex } = getColors();
+    context.save();
+    const baseGrad = context.createLinearGradient(
+      captureLeft,
+      captureTop,
+      captureLeft,
+      captureTop + captureHeight
+    );
+    baseGrad.addColorStop(0, topHex);
+    baseGrad.addColorStop(0.55, midHex);
+    baseGrad.addColorStop(1, midHex);
+    context.fillStyle = baseGrad;
+    context.fillRect(captureLeft, captureTop, captureWidth, captureHeight);
+
+    const glowGrad = context.createRadialGradient(
+      captureLeft + captureWidth * 0.5,
+      captureTop + captureHeight * 0.78,
+      0,
+      captureLeft + captureWidth * 0.5,
+      captureTop + captureHeight * 0.74,
+      Math.max(captureWidth, captureHeight) * 0.55
+    );
+    glowGrad.addColorStop(0, glowHex);
+    glowGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    context.fillStyle = glowGrad;
+    context.fillRect(captureLeft, captureTop, captureWidth, captureHeight);
+    context.restore();
+  };
+}
+
+function mountSolariumWindowControls(solarium) {
+  if (!solarium?.LiquidGlassView || !solarium?.LiquidGlass) return;
+  const controls = document.querySelector('.window-controls');
+  if (!controls) return;
+  const { LiquidGlassView } = solarium;
+  const specs = [
+    {
+      selector: '.window-control--close',
+      getColors: () => ({ topHex: '#d9382e', midHex: '#ff5f57', glowHex: 'rgba(255, 195, 190, 0.85)' }),
+    },
+    {
+      selector: '.window-control--minimize',
+      getColors: () => ({ topHex: '#d99310', midHex: '#febc2e', glowHex: 'rgba(255, 240, 175, 0.85)' }),
+    },
+    {
+      selector: '.window-control--maximize',
+      getColors: () => ({ topHex: '#189e2c', midHex: '#28c840', glowHex: 'rgba(175, 255, 185, 0.85)' }),
+    },
+    {
+      selector: '.window-control--pin',
+      getColors: () => {
+        const pinned = document.body.classList.contains('is-window-pinned');
+        return pinned
+          ? { topHex: '#0060df', midHex: '#0a84ff', glowHex: 'rgba(170, 220, 255, 0.88)' }
+          : { topHex: 'rgba(210, 220, 235, 0.42)', midHex: 'rgba(255, 255, 255, 0.28)', glowHex: 'rgba(255, 255, 255, 0.65)' };
+      },
+    },
+  ];
+
+  const mounted = [];
+  for (const { selector, getColors } of specs) {
+    const btn = controls.querySelector(selector);
+    if (!btn || !btn.isConnected || btn._solariumGlass) continue;
+    try {
+      btn.classList.add('is-solarium-glass');
+      const rect = btn.getBoundingClientRect();
+      const radius = Math.ceil(Math.max(rect.width, rect.height, 14) / 2);
+      const glass = new LiquidGlassView(createTrafficLightGlassMaterial(solarium), {
+        onCapture: makeTrafficLightBackdrop(getColors),
+        cornerRadius: radius,
+        interactive: true,
+        pressTransformTarget: btn,
+        pressScaleAmount: 0.22,
+        pressTranslateAmount: 10.0,
+      });
+      if (!glass.renderer) {
+        glass.dispose();
+        btn.classList.remove('is-solarium-glass');
+        continue;
+      }
+      glass.element.className = 'solarium-window-control__glass';
+      Object.assign(glass.element.style, {
+        position: 'absolute',
+        inset: '0',
+        borderRadius: '999px',
+        zIndex: '0',
+        pointerEvents: 'none',
+      });
+      glass.element.setAttribute('aria-hidden', 'true');
+      btn.prepend(glass.element);
+      glass.requestDraw();
+      btn._solariumGlass = glass;
+      mounted.push({ btn, glass });
+    } catch (err) {
+      console.warn('[solarium] window control glass failed:', err);
+      btn.classList.remove('is-solarium-glass');
+    }
+  }
+
+  if (mounted.length > 0) {
+    requestAnimationFrame(() => {
+      for (const { btn, glass } of mounted) {
+        const r = btn.getBoundingClientRect();
+        if (r.height > 0) glass.setCornerRadius(Math.ceil(Math.max(r.width, r.height) / 2));
+        glass.requestDraw();
+      }
+    });
+  }
+}
+
 function shouldUseSolariumMacosVolume() {
   if (solariumDisabledForSession || !macosVolumeControl || !macosVolumeSliderHost) return false;
   const style = document.body.dataset.uiStyle;
@@ -6033,8 +6286,10 @@ function mountSolariumMacosVolume(solarium) {
     sourceBounds,
     onCapture: captureMenuScene,
     cornerRadius: radius,
-    pressInflate: 0,
-    interactive: false,
+    interactive: true,
+    pressTransformTarget: macosVolumeControl,
+    pressScaleAmount: 0.08,
+    pressTranslateAmount: 10,
   });
   macosVolumeGlass.element.className = 'solarium-macos-volume__glass';
   Object.assign(macosVolumeGlass.element.style, {
@@ -6045,6 +6300,16 @@ function mountSolariumMacosVolume(solarium) {
   });
   macosVolumeGlass.element.setAttribute('aria-hidden', 'true');
   macosVolumeControl.prepend(macosVolumeGlass.element);
+  window.__yourlyricsSolarium = {
+    solarium,
+    createDarkPlatterMaterial: () => createDarkPlatterMaterial(solarium),
+    getSource: () => (backdropCanvas?.isConnected ? backdropCanvas : null),
+    getSourceBounds: () => backdropCanvas.getBoundingClientRect(),
+    captureMenuScene,
+    registerGlass: (g) => extraSolariumGlasses.add(g),
+    unregisterGlass: (g) => extraSolariumGlasses.delete(g),
+  };
+  window.dispatchEvent(new CustomEvent('yourlyrics:solarium-ready'));
   if (typeof ResizeObserver === 'function' && !macosVolumeControl._solariumRo) {
     macosVolumeControl._solariumRo = new ResizeObserver(() => {
       if (!macosVolumeGlass) return;
@@ -6077,6 +6342,8 @@ function mountSolariumMacosVolume(solarium) {
   const onMacosVolumeInput = () => {
     applyVolumeFraction(macosVolumeSlider.currentValue, { fromUser: true, source: 'macos' });
     macosVolumeGlass?.requestDraw();
+  for (const g of extraSolariumGlasses) g?.requestDraw();
+    for (const g of extraSolariumGlasses) g?.requestDraw();
   };
   macosVolumeSlider.element.addEventListener('input', onMacosVolumeInput);
   macosVolumeSlider.element.addEventListener('change', onMacosVolumeInput);
@@ -6084,6 +6351,8 @@ function mountSolariumMacosVolume(solarium) {
   requestAnimationFrame(() => {
     macosVolumeSlider?.layout();
     macosVolumeGlass?.requestDraw();
+  for (const g of extraSolariumGlasses) g?.requestDraw();
+    for (const g of extraSolariumGlasses) g?.requestDraw();
   });
   syncSystemVolume();
 }
@@ -6183,6 +6452,7 @@ async function syncSolariumMetadataControl() {
     teardownTranslateMenu();
     try { syncSolariumLyricsToggle(); } catch (e) { console.warn('[solarium] lyrics toggle glass failed:', e); }
     try { syncSolariumMacosVolume(); } catch (e) { console.warn('[solarium] macos volume glass failed:', e); }
+    try { mountSolariumWindowControls(solarium); } catch (e) { console.warn('[solarium] window controls glass failed:', e); }
     // Only the icon is visible on the resting button (like Apple Music);
     // SolariumMenuView morphs out of the button into Liquid Glass on press.
     metadataMenuToggle.classList.add('is-solarium-glass');

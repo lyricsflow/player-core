@@ -1025,6 +1025,68 @@ const latinLetterPattern = /[A-Za-z\u00c0-\u024f]/g;
 // right-to-left layout but not this face.
 const arabicScriptPattern =
   /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufefc]/;
+const ZWJ = '\u200d';
+const arabicTransparentPattern =
+  /[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06dc\u06df-\u06e4\u06e7-\u06e8\u06ea-\u06ed\u08d3-\u08e1\u08e3-\u08ff\ufe00-\ufe0f]/;
+const arabicJoinCausingPattern = /[\u0640\u200d]/;
+const arabicRightJoiningPattern =
+  /[\u0622-\u0625\u0627\u0629\u062f-\u0632\u0648\u0671-\u0673\u0675-\u0677\u0688-\u0699\u06c0\u06c3-\u06cb\u06cd\u06cf\u06d2-\u06d3\u06d5\u06ee-\u06ef]/;
+const arabicDualJoiningPattern =
+  /[\u0620\u0626\u0628\u062a-\u062e\u0633-\u063f\u0641-\u0647\u0649-\u064a\u066e-\u066f\u0678-\u0687\u069a-\u06bf\u06c1-\u06c2\u06cc\u06ce\u06d0-\u06d1\u06fa-\u06fc\u06ff]/;
+
+function arabicJoiningType(char) {
+  if (!char) return 'U';
+  if (arabicJoinCausingPattern.test(char)) return 'C';
+  if (arabicDualJoiningPattern.test(char)) return 'D';
+  if (arabicRightJoiningPattern.test(char)) return 'R';
+  return 'U';
+}
+
+function boundaryArabicJoiningType(text, fromEnd) {
+  const chars = Array.from(text);
+  if (fromEnd) {
+    for (let i = chars.length - 1; i >= 0; i -= 1) {
+      if (!arabicTransparentPattern.test(chars[i])) {
+        return arabicJoiningType(chars[i]);
+      }
+    }
+    return 'U';
+  }
+  for (let i = 0; i < chars.length; i += 1) {
+    if (!arabicTransparentPattern.test(chars[i])) {
+      return arabicJoiningType(chars[i]);
+    }
+  }
+  return 'U';
+}
+
+function shouldJoinArabicBoundary(prev, next) {
+  const prevType = boundaryArabicJoiningType(prev, true);
+  if (prevType !== 'D' && prevType !== 'C') {
+    return false;
+  }
+  const nextType = boundaryArabicJoiningType(next, false);
+  return nextType === 'D' || nextType === 'R' || nextType === 'C';
+}
+
+// Separate inline-block syllable spans break HarfBuzz cursive shaping in Arabic.
+// Wrap only genuinely joinable boundaries with ZWJ so each span keeps its own
+// karaoke fill mask while rendering connected glyphs; right-joining-only letters,
+// standalone hamza, whitespace, and explicit ZWNJ stay unjoined.
+function shapeArabicSyllables(texts, hasGapAfter = null) {
+  if (texts.length < 2) return texts;
+  const result = texts.slice();
+  for (let i = 0; i < texts.length - 1; i += 1) {
+    if (hasGapAfter?.(i)) continue;
+    const prev = texts[i];
+    const next = texts[i + 1];
+    if (!prev || !next || /\s$/.test(prev) || /^\s/.test(next)) continue;
+    if (!shouldJoinArabicBoundary(prev, next)) continue;
+    if (!prev.endsWith(ZWJ)) result[i] = `${result[i]}${ZWJ}`;
+    if (!next.startsWith(ZWJ)) result[i + 1] = `${ZWJ}${result[i + 1]}`;
+  }
+  return result;
+}
 
 // The script carrying most of a line's letters decides its direction, so a
 // line that opens with "I love you" and turns Arabic is not flipped around one
@@ -1906,7 +1968,7 @@ export class LyricsView {
     };
 
     if (!emphasize && mode === 'none' && !allowBreak) {
-      element.textContent = text;
+      element.textContent = chunk?.displayText ?? text;
       return plan;
     }
 
@@ -2068,8 +2130,12 @@ export class LyricsView {
       wrapper.append(row);
     }
     const plans = [];
+    const displayTexts = words.length > 1 && arabicScriptPattern.test(merged.text)
+      ? shapeArabicSyllables(words.map((word) => word.text ?? ''))
+      : null;
     let charOffset = 0;
-    for (const word of words) {
+    for (let wordIndex = 0; wordIndex < words.length; wordIndex += 1) {
+      const word = words[wordIndex];
       const plan = this.createWord(word, {
         simpleMotion,
         emphasize,
@@ -2077,7 +2143,8 @@ export class LyricsView {
         staggerMs,
         charOffset,
         charTotal,
-        start: merged.time
+        start: merged.time,
+        displayText: displayTexts ? displayTexts[wordIndex] : null
       });
       row.append(plan.element);
       plans.push(plan);
@@ -2519,6 +2586,10 @@ export class LyricsView {
 
   appendPronunciationItems(container, items, createdSpans = null) {
     container.textContent = '';
+    const displayTexts = shapeArabicSyllables(
+      items.map((item) => item.text ?? ''),
+      (idx) => Boolean(items[idx].trailingSpace)
+    );
     for (let idx = 0; idx < items.length; idx += 1) {
       const item = items[idx];
       if (idx > 0 && items[idx - 1].trailingSpace) {
@@ -2532,7 +2603,7 @@ export class LyricsView {
         if (rtlScriptPattern.test(item.text)) {
           span.classList.add('is-rtl');
         }
-        span.textContent = item.text;
+        span.textContent = displayTexts[idx];
         container.append(span);
         if (createdSpans) {
           createdSpans.push({
@@ -2545,7 +2616,7 @@ export class LyricsView {
           });
         }
       } else {
-        container.append(document.createTextNode(item.text));
+        container.append(document.createTextNode(displayTexts[idx]));
       }
     }
   }

@@ -834,8 +834,8 @@
 
           <div class="am-upload-area">
             <div class="am-upload-cards">
-              <div class="am-upload-card am-card-primary" id="audio-zone" data-i18n-title="upload_audio_file"
-                title="Drop or click to upload audio">
+              <div class="am-upload-card am-card-primary" id="audio-zone" role="button" tabindex="0"
+                aria-label="Audio File">
                 <div class="am-card-icon">
                   <svg viewBox="0 0 24 24">
                     <path
@@ -852,8 +852,8 @@
                   accept="audio/*,.mp3,.flac,.wav,.ogg,.m4a,.aac,.mp4,.m4b,.opus,.webm" multiple>
               </div>
 
-              <div class="am-upload-card am-card-optional" id="ttml-zone" data-i18n-title="upload_ttml_lyrics"
-                title="Drop or click to upload lyrics">
+              <div class="am-upload-card am-card-optional" id="ttml-zone" role="button" tabindex="0"
+                aria-label="TTML Lyrics">
                 <div class="am-card-icon">
                   <svg viewBox="0 0 24 24">
                     <path
@@ -874,13 +874,13 @@
               <div class="am-queue-header">
                 <h4 data-i18n="upload_up_next">Up Next</h4>
                 <span id="queue-count" class="am-queue-count">0 tracks</span>
-                <button id="clear-queue-btn" class="am-clear-btn" data-i18n="upload_clear_all">Clear All</button>
+                <button type="button" id="clear-queue-btn" class="am-clear-btn" data-i18n="upload_clear_all">Clear All</button>
               </div>
               <div class="queue-list" id="queue-list"></div>
             </div>
 
             <div class="am-actions">
-              <button id="start-button" class="am-start-btn" disabled>
+              <button type="button" id="start-button" class="am-start-btn" disabled>
                 <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20">
                   <path d="M8 5v14l11-7z" />
                 </svg>
@@ -988,94 +988,75 @@
           <div class="am-home-header">
             <h1 class="am-home-h1" data-i18n="nav_download">Download</h1>
           </div>
-          <div class="premium-downloader-container" style="max-width: 860px; margin: 0 auto; padding: 8px 0 32px;">
-            <div class="glass-card premium-card" style="padding: 24px; border-radius: 16px;">
-              <div class="downloader-header" style="margin-bottom: 18px; text-align: start;">
-                <p class="premium-subtitle" data-i18n="dl_page_sub" style="margin: 0;">Paste any track or album link (trylyricsflow.com, Apple Music) or search below.</p>
-              </div>
+          <div class="lf-dl-shell">
+            <div class="lf-dl-card">
+              <p class="lf-dl-subtitle" data-i18n="dl_page_sub">Paste any track or album link (trylyricsflow.com, Apple Music) or search below.</p>
 
               <!-- Main Input Area -->
-              <div class="premium-input-group" style="position: relative;">
-                <div class="premium-search-box"
-                  style="display: flex; gap: 10px; align-items: center; background: rgba(255,255,255,0.06); padding: 8px 12px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.12);">
-                  <input type="text" id="dl-song-input"
-                    placeholder="Paste link or search..."
-                    data-i18n-placeholder="dl_input_placeholder"
-                    style="flex: 1; background: transparent; border: none; color: #fff; font-size: 0.95rem; outline: none; padding: 6px 4px;"
-                    autocomplete="off">
+              <div class="lf-dl-bar">
+                <input type="text" id="dl-song-input" class="lf-dl-input"
+                  placeholder="Paste link or search..."
+                  data-i18n-placeholder="dl_input_placeholder"
+                  autocomplete="off">
 
-                  <!-- AeroUI Format Dropdown -->
-                  <div class="aero-dropdown" id="dl-format-dropdown">
-                    <button class="am-macos-select" data-aero-dropdown="" data-selected="atmos-m4a"
-                      id="dl-format-trigger-btn">
-                      Dolby Atmos (M4A)
-                    </button>
-                    <div class="aero-menu" id="dl-format-menu">
-                      <button type="button" class="aero-menu-item" data-value="atmos-m4a" aria-current="true">Dolby
-                        Atmos (M4A)</button>
-                      <button type="button" class="aero-menu-item" data-value="atmos-mp4">Dolby Atmos (MP4)</button>
-                      <button type="button" class="aero-menu-item" data-value="alac-flac">ALAC (FLAC 24-bit)</button>
-                      <button type="button" class="aero-menu-item" data-value="alac-m4a">ALAC (Original M4A)</button>
-                      <button type="button" class="aero-menu-item" data-value="aac-m4a">AAC (256k M4A)</button>
-                      <button type="button" class="aero-menu-item" data-value="mp3-320">MP3 (320kbps)</button>
-                    </div>
-                  </div>
-
-                  <button id="fetch-song-btn" class="premium-btn primary"
-                    style="padding: 9px 20px; border-radius: 10px; background: #fc576b; color: #fff; font-weight: 600; border: none; cursor: pointer; display: flex; align-items: center; gap: 6px;">
-                    <span class="btn-text" data-i18n="nav_download">Download</span>
-                    <div class="aero-spinner btn-loader hidden"></div>
+                <!-- Format Dropdown -->
+                <div class="aero-dropdown" id="dl-format-dropdown">
+                  <button type="button" class="lf-dl-format-btn" data-aero-dropdown="" data-selected="atmos-m4a"
+                    id="dl-format-trigger-btn">
+                    Dolby Atmos (M4A)
                   </button>
+                  <div class="aero-menu" id="dl-format-menu">
+                    <button type="button" class="aero-menu-item" data-value="atmos-m4a" aria-current="true">Dolby Atmos (M4A)</button>
+                    <button type="button" class="aero-menu-item" data-value="atmos-mp4">Dolby Atmos (MP4)</button>
+                    <button type="button" class="aero-menu-item" data-value="alac-flac">ALAC (FLAC 24-bit)</button>
+                    <button type="button" class="aero-menu-item" data-value="alac-m4a">ALAC (Original M4A)</button>
+                    <button type="button" class="aero-menu-item" data-value="aac-m4a">AAC (256k M4A)</button>
+                    <button type="button" class="aero-menu-item" data-value="mp3-320">MP3 (320kbps)</button>
+                  </div>
                 </div>
 
-                <!-- Live Search Suggestions / Results -->
-                <div id="dl-search-results" class="dl-search-results hidden"
-                  style="margin-top: 10px; max-height: 380px; overflow-y: auto; border-radius: 12px; background: #1c1c1e; border: 1px solid rgba(255,255,255,0.1);">
-                </div>
+                <button type="button" id="fetch-song-btn" class="lf-dl-btn">
+                  <span class="btn-text" data-i18n="nav_download">Download</span>
+                  <div class="aero-spinner btn-loader hidden"></div>
+                </button>
               </div>
 
+              <!-- Live Search Suggestions / Results -->
+              <div id="dl-search-results" class="lf-dl-results hidden"></div>
+
               <!-- Power User Download Settings Accordion -->
-              <div
-                style="margin-top: 16px; border-radius: 14px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08); overflow: hidden;">
-                <div id="dl-settings-toggle"
-                  style="display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; cursor: pointer; user-select: none;">
-                  <div
-                    style="display: flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 600; color: #d0d0d4;">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <div class="lf-dl-options">
+                <button type="button" id="dl-settings-toggle" class="lf-dl-options-toggle" aria-expanded="false">
+                  <span class="lf-dl-options-title">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                       <circle cx="12" cy="12" r="3" />
                       <path
                         d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
                     </svg>
                     <span data-i18n="dl_options_title">Download Options &amp; Embedding</span>
-                  </div>
-                  <span id="dl-settings-arrow"
-                    style="font-size: 0.8rem; opacity: 0.7; transition: transform 0.2s;">⌵</span>
-                </div>
-                <div id="dl-settings-body"
-                  style="display: none; padding: 14px 18px 18px; border-top: 1px solid rgba(255,255,255,0.06); gap: 14px; flex-direction: column;">
-                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px;">
-                    <div class="dl-opt-row" data-solarium-for="dl-opt-embed-ttml"
-                      style="display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.84rem; color: #fff;">
+                  </span>
+                  <span id="dl-settings-arrow" class="lf-dl-options-arrow">⌵</span>
+                </button>
+                <div id="dl-settings-body" class="lf-dl-options-body">
+                  <div class="lf-dl-options-grid">
+                    <div class="dl-opt-row" data-solarium-for="dl-opt-embed-ttml">
                       <input type="checkbox" id="dl-opt-embed-ttml" checked hidden>
-                      <span style="cursor: pointer;" data-i18n="dl_opt_embed_ttml">Embed TTML / ELRC into audio file</span>
+                      <span data-i18n="dl_opt_embed_ttml">Embed TTML / ELRC into audio file</span>
                       <div class="dl-solarium-switch-slot"></div>
                     </div>
-                    <div class="dl-opt-row" data-solarium-for="dl-opt-save-ttml"
-                      style="display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.84rem; color: #fff;">
+                    <div class="dl-opt-row" data-solarium-for="dl-opt-save-ttml">
                       <input type="checkbox" id="dl-opt-save-ttml" checked hidden>
-                      <span style="cursor: pointer;" data-i18n="dl_opt_save_ttml">Save separate .ttml lyrics file</span>
+                      <span data-i18n="dl_opt_save_ttml">Save separate .ttml lyrics file</span>
                       <div class="dl-solarium-switch-slot"></div>
                     </div>
-                    <div class="dl-opt-row" data-solarium-for="dl-opt-animated-art"
-                      style="display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.84rem; color: #fff;">
+                    <div class="dl-opt-row" data-solarium-for="dl-opt-animated-art">
                       <input type="checkbox" id="dl-opt-animated-art" hidden>
-                      <span style="cursor: pointer;" data-i18n="dl_opt_animated_art">Include Animated Cover Art (MP4 video)</span>
+                      <span data-i18n="dl_opt_animated_art">Include Animated Cover Art (MP4 video)</span>
                       <div class="dl-solarium-switch-slot"></div>
                     </div>
-                    <div class="dl-opt-row" data-solarium-for="dl-opt-zip-album"
-                      style="display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.84rem; color: #fff;">
+                    <div class="dl-opt-row" data-solarium-for="dl-opt-zip-album">
                       <input type="checkbox" id="dl-opt-zip-album" checked hidden>
-                      <span style="cursor: pointer;" data-i18n="dl_opt_zip_album">Bundle full albums as a single .ZIP file</span>
+                      <span data-i18n="dl_opt_zip_album">Bundle full albums as a single .ZIP file</span>
                       <div class="dl-solarium-switch-slot"></div>
                     </div>
                   </div>
@@ -1086,7 +1067,7 @@
               <div id="dl-song-status" class="status-indicator" style="margin-top: 14px;"></div>
 
               <!-- Album / Single Inspection & Download View Container -->
-              <div id="dl-target-view" class="hidden" style="margin-top: 22px;"></div>
+              <div id="dl-target-view" class="hidden"></div>
             </div>
           </div>
         </div>
@@ -1289,4 +1270,5 @@
   <script type="module" src="js/song-downloader.js"></script>
   <script type="module" src="js/electron-bridge.js"></script>
   <script type="module" src="js/feature-suite.js"></script>
+  <script type="module" src="js/sing/lyricsflow-sing-hook.js"></script>
 </body>

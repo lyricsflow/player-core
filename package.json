@@ -2,16 +2,18 @@
   "name": "lyricsflow",
   "version": "1.0.0",
   "description": "LyricsFlow — Synchronized Lyrics & Web Audio Player Desktop App",
-  "main": ".vite/build/main/main.js",
+  "main": "./out/main/index.cjs",
   "scripts": {
-    "start": "electron .",
-    "dev": "electron . --dev",
-    "package": "electron-forge package",
-    "make": "electron-forge make",
-    "publish": "electron-forge publish",
+    "start": "electron-vite preview",
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
     "lint": "eslint --ext .js,.mjs,.cjs,.ts,.tsx .",
     "typecheck": "tsc --noEmit",
-    "dist": "electron-builder"
+    "dist": "electron-vite build && electron-builder",
+    "dist:win": "electron-vite build && electron-builder --win nsis portable",
+    "dist:mac": "electron-vite build && electron-builder --mac dmg zip",
+    "dist:linux": "electron-vite build && electron-builder --linux AppImage deb"
   },
   "type": "module",
   "keywords": [
@@ -27,19 +29,14 @@
     "@xhayper/discord-rpc": "^1.5.1",
     "discord-rpc": "^4.0.1",
     "electron-updater": "^6.3.9",
-    "koffi": "^3.3.0"
+    "koffi": "^3.3.0",
+    "onnxruntime-node": "^1.31.1"
   },
   "devDependencies": {
-    "@electron-forge/cli": "^8.1.2",
-    "@electron-forge/maker-deb": "^8.1.2",
-    "@electron-forge/maker-dmg": "^8.1.2",
-    "@electron-forge/maker-rpm": "^8.1.2",
-    "@electron-forge/maker-squirrel": "^8.1.2",
-    "@electron-forge/plugin-fuses": "^8.1.2",
-    "@electron-forge/plugin-vite": "^8.1.2",
     "@types/node": "^26.6.12",
     "electron": "^44.3.0",
     "electron-builder": "^25.1.8",
+    "electron-vite": "^6.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
   },
@@ -49,6 +46,23 @@
     "directories": {
       "output": "dist-output"
     },
+    "files": [
+      "out/**/*",
+      "main/**/*",
+      "!main/vendor/temp/**/*"
+    ],
+    "asarUnpack": [
+      "node_modules/onnxruntime-node/**"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/models",
+        "to": "models",
+        "filter": [
+          "*.onnx"
+        ]
+      }
+    ],
     "publish": [
       {
         "provider": "github",
@@ -59,15 +73,25 @@
     "mac": {
       "category": "public.app-category.music",
       "target": [
-        "dmg"
+        "dmg",
+        "zip"
       ],
       "icon": "main/icon.png"
     },
     "win": {
       "target": [
-        "nsis"
+        "nsis",
+        "portable"
       ],
       "icon": "main/icon.ico"
+    },
+    "linux": {
+      "category": "Audio",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "main/icon.png"
     },
     "nsis": {
       "oneClick": false,
@@ -78,9 +102,6 @@
       "shortcutName": "LyricsFlow",
       "installerIcon": "main/icon.ico",
       "uninstallerIcon": "main/icon.ico",
-      "installerHeader": "build/installerHeader.bmp",
-      "installerSidebar": "build/installerSidebar.bmp",
-      "uninstallerSidebar": "build/installerSidebar.bmp",
       "runAfterFinish": true
     },
     "protocols": [

@@ -36,6 +36,8 @@ let lastActivityError = '';
 
 const artworkCache = new Map();
 let artworkFetchInFlight = null;
+const animatedArtCache = new Map();
+const animatedArtFetchInFlight = new Set();
 
 function createClient() {
   if (client) {
@@ -191,6 +193,7 @@ async function fetchAndCacheArtwork900(trackId) {
       if (rawUrl) {
         artworkCache.set(trackId, upscaleArtworkTo900(rawUrl));
         if (currentActivity && String(currentActivity.songId) === String(trackId)) {
+          lastSentKey = '';
           setActivity(currentActivity);
         }
       }
@@ -199,6 +202,28 @@ async function fetchAndCacheArtwork900(trackId) {
     if (artworkFetchInFlight === trackId) {
       artworkFetchInFlight = null;
     }
+  }
+}
+
+async function checkAnimatedArtwork(trackId) {
+  if (!trackId || animatedArtCache.has(trackId) || animatedArtFetchInFlight.has(trackId)) {
+    return;
+  }
+  animatedArtFetchInFlight.add(trackId);
+  const animatedUrl = `https://api.trylyricsflow.com/animatedart/gif?song=${trackId}&for_rpc=1`;
+  try {
+    const res = await fetch(animatedUrl, { method: 'HEAD' });
+    const contentType = res.headers.get('content-type') || '';
+    const hasAnimated = res.ok && contentType.startsWith('image/');
+    animatedArtCache.set(trackId, hasAnimated);
+    if (hasAnimated && currentActivity && String(currentActivity.songId) === String(trackId)) {
+      lastSentKey = '';
+      setActivity(currentActivity);
+    }
+  } catch {
+    animatedArtCache.set(trackId, false);
+  } finally {
+    animatedArtFetchInFlight.delete(trackId);
   }
 }
 
@@ -280,15 +305,17 @@ export function setActivity(data) {
     largeImageText = truncateDiscordField(codecLabel, 128);
   }
 
-  let largeImageKey = upscaleArtworkTo900(data.artUrl);
+  const normalArtwork = upscaleArtworkTo900(data.artUrl) || (hasTrackId ? artworkCache.get(trackId) : null) || LOGO;
+  let largeImageKey = normalArtwork;
   if (hasTrackId) {
-    largeImageKey = `https://api.trylyricsflow.com/animatedart/gif?song=${trackId}&for_rpc=1`;
-  } else if (!largeImageKey) {
-    largeImageKey = LOGO;
-  }
-
-  if (hasTrackId && !data.artUrl && !artworkCache.has(trackId)) {
-    fetchAndCacheArtwork900(trackId);
+    if (animatedArtCache.get(trackId) === true) {
+      largeImageKey = `https://api.trylyricsflow.com/animatedart/gif?song=${trackId}&for_rpc=1`;
+    } else if (!animatedArtCache.has(trackId)) {
+      checkAnimatedArtwork(trackId);
+    }
+    if (!data.artUrl && !artworkCache.has(trackId)) {
+      fetchAndCacheArtwork900(trackId);
+    }
   }
 
   const trackUrl = hasTrackId ? `https://trylyricsflow.com/song/${trackId}` : undefined;

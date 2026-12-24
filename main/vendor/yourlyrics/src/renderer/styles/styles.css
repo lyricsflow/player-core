@@ -329,7 +329,7 @@ body.has-lyric-scrim {
 /* The column is centred on 25vw and the window centre is 50vw, so a shift of
    a quarter of the stage width (the wrapper is the full stage) lands it dead
    centre once the lyrics column is gone. */
-body.is-lyrics-hidden .player-column {
+body.is-lyrics-hidden:not(.is-queue-visible) .player-column {
   transform: translateX(25%);
 }
 
@@ -367,21 +367,36 @@ body.is-window-fullscreen .window-controls {
 }
 
 .window-control {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   padding: 0;
   border: 0;
   border-radius: 50%;
   cursor: default;
   -webkit-app-region: no-drag;
+  overflow: visible;
   opacity: 0;
   transform: scale(0.85);
   pointer-events: none;
   transition:
     opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1),
     transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.window-control.is-solarium-glass {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  box-shadow:
+    inset 0 1px 1.2px rgba(255, 255, 255, 0.52),
+    inset 0 -1px 1.2px rgba(255, 255, 255, 0.42),
+    0 1px 3px rgba(0, 0, 0, 0.32) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  overflow: visible !important;
 }
 
 .window-controls:hover .window-control,
@@ -424,6 +439,8 @@ body.is-window-pinned .window-control--pin {
 
 /* Like macOS, reveal the symbols when hovering the traffic-light group. */
 .window-control::after {
+  position: relative;
+  z-index: 1;
   content: "";
   width: 8px;
   height: 8px;
@@ -1705,6 +1722,7 @@ body:not([data-ui-style="ios"]):not([data-ui-style="tvos"]) .lyrics-pill > .ios-
     sans-serif);
   font-size: 0.56em;
   line-height: 1.35;
+  letter-spacing: 0;
 }
 
 .lyrics-line-pronunciation,
@@ -1922,6 +1940,7 @@ body:not([data-ui-style="ios"]):not([data-ui-style="tvos"]) .lyrics-pill > .ios-
   font-family: "SF Arabic", var(--app-font-family,
     "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue",
     sans-serif);
+  letter-spacing: 0;
 }
 
 /* Keep Latin romanization metrics consistent with non-Arabic lines instead of

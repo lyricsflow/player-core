@@ -1,13 +1,13 @@
 .lf-queue-stage {
   position: absolute;
-  top: 9vh;
+  top: 8vh;
   left: 50vw;
-  width: 44vw;
-  bottom: 9vh;
+  width: 45vw;
+  bottom: 8vh;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  padding: 12px;
+  justify-content: flex-start;
+  padding: 12px 20px;
   box-sizing: border-box;
   z-index: 6;
 }
@@ -19,22 +19,213 @@
 .lf-queue-stage .yl-queue-view {
   width: 100%;
   height: 100%;
-  max-height: 70vh;
+  max-height: none;
 }
 
 .yl-queue-view {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 18px;
-  border-radius: 24px;
-  background: rgba(24, 24, 30, 0.42);
-  backdrop-filter: blur(32px) saturate(1.7);
-  -webkit-backdrop-filter: blur(32px) saturate(1.7);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+  gap: 12px;
+  padding: 4px 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   color: #fff;
-  max-height: 70vh;
+  height: 100%;
+  min-height: 0;
+}
+
+.yl-queue-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.yl-queue-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease, transform 120ms ease;
+}
+
+.yl-queue-mode-pill svg {
+  width: 18px;
+  height: 12px;
+}
+
+.yl-queue-mode-pill.is-active {
+  background: rgba(255, 255, 255, 0.92);
+  color: #111;
+}
+
+.yl-queue-header-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.yl-queue-subtitle {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+/* Replicate lyrics-toggle-icon active white-circle size on queue toggle */
+.lyrics-pill > .lf-queue-toggle[aria-pressed="true"] {
+  background: transparent !important;
+  box-shadow: none !important;
+  position: relative;
+  color: #141418 !important;
+}
+
+.lyrics-pill > .lf-queue-toggle[aria-pressed="true"]::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 30px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  z-index: 0;
+}
+
+.lyrics-pill > .lf-queue-toggle[aria-pressed="true"] svg {
+  position: relative;
+  z-index: 1;
+}
+
+/* When queue is active, show lyrics button as inactive so only one circle is lit */
+body.is-queue-visible .lyrics-pill > .lyrics-toggle .lyrics-toggle-icon {
+  -webkit-mask: var(--lyrics-toggle-icon) no-repeat center / 40% 40% !important;
+  mask: var(--lyrics-toggle-icon) no-repeat center / 40% 40% !important;
+}
+
+/* Top-left Apple Music fullscreen pill & always-visible Electron window controls */
+body.is-electron .window-controls {
+  display: flex !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  visibility: visible !important;
+}
+
+body:not(.is-electron) .window-controls {
+  display: none !important;
+}
+
+.lf-top-pill {
+  position: fixed;
+  top: 12px;
+  left: 16px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(22px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  -webkit-app-region: no-drag;
+}
+
+body.is-electron .lf-top-pill {
+  left: 112px;
+}
+
+body:not(.is-electron) .lf-mini-window-btn {
+  display: none !important;
+}
+
+.lf-top-pill .lf-pill-btn,
+.lf-top-pill .lf-dismiss-btn {
+  position: static !important;
+  inset: auto !important;
+  transform: none !important;
+  margin: 0 !important;
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 999px;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: rgba(255, 255, 255, 0.92);
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0 !important;
+}
+
+.lf-top-pill .lf-pill-btn:hover,
+.lf-top-pill .lf-dismiss-btn:hover {
+  background: rgba(255, 255, 255, 0.16) !important;
+}
+
+.lf-top-pill .lf-dismiss-btn::before,
+.lf-top-pill .lf-dismiss-btn::after {
+  display: none !important;
+  content: none !important;
+}
+
+.lf-top-pill .lf-pill-btn svg,
+.lf-top-pill .lf-dismiss-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* Embedded right-sidebar mode (?panel=lyrics or ?panel=queue): no amlbg, only lyrics or queue */
+body[data-lf-panel] {
+  background: #1c1c1e !important;
+}
+
+body[data-lf-panel] .backdrop,
+body[data-lf-panel] .drag-region,
+body[data-lf-panel] .player-column,
+body[data-lf-panel] .lyrics-pill,
+body[data-lf-panel] .macos-volume-control,
+body[data-lf-panel] .ios-translate-toggle,
+body[data-lf-panel] .ios-bottom-action,
+body[data-lf-panel] .ios-airplay-label,
+body[data-lf-panel] .ios-grabber,
+body[data-lf-panel] .ios-artwork-toggle {
+  display: none !important;
+}
+
+body[data-lf-panel="lyrics"] section.lyrics {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  padding: 20px 18px !important;
+  box-sizing: border-box !important;
+  display: block !important;
+}
+
+body[data-lf-panel="queue"] section.lyrics {
+  display: none !important;
+}
+
+body[data-lf-panel="queue"] .lf-queue-stage {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  padding: 16px 14px !important;
+  display: flex !important;
 }
 
 .lf-ttml-backdrop {
@@ -329,6 +520,17 @@ body[data-ui-style="ios"]:not(.is-ipados-landscape) .lyrics-pill > .lf-queue-tog
   color: rgba(255, 255, 255, 0.94);
   cursor: pointer;
   transition: background 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
+}
+
+/* Keep dismiss button clear of the top-left window traffic lights + pin button */
+.drag-region:has(.window-controls:not([hidden])) .lf-dismiss-btn {
+  top: 8px;
+  left: 116px;
+}
+
+body.is-window-fullscreen .drag-region .lf-dismiss-btn {
+  top: 14px;
+  left: 16px;
 }
 
 .lf-dismiss-btn svg {

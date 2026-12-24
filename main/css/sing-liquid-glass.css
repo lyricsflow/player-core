@@ -1,0 +1,500 @@
+/*
+ * sing-liquid-glass.css
+ * Apple Music Sing + YourLyrics Solarium Liquid Glass UI (Vanilla CSS)
+ */
+
+:root {
+  --glass-bg: rgba(28, 28, 34, 0.42);
+  --glass-bg-elevated: rgba(40, 40, 48, 0.56);
+  --glass-rim: rgba(255, 255, 255, 0.22);
+  --glass-rim-subtle: rgba(255, 255, 255, 0.11);
+  --text-primary: rgba(255, 255, 255, 0.96);
+  --text-secondary: rgba(255, 255, 255, 0.62);
+  --text-muted: rgba(255, 255, 255, 0.34);
+  --accent: #fa2d48;
+  --spring: cubic-bezier(0.22, 1.28, 0.36, 1);
+  --smooth: cubic-bezier(0.25, 0.9, 0.3, 1);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", sans-serif;
+  color: var(--text-primary);
+  background: #0b0b10;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Ambient artwork-reactive backdrop */
+.sing-backdrop {
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(circle at 20% 25%, rgba(250, 45, 72, 0.36), transparent 48%),
+    radial-gradient(circle at 80% 70%, rgba(74, 108, 247, 0.32), transparent 52%),
+    radial-gradient(circle at 50% 50%, rgba(28, 22, 42, 0.9), #09090e 100%);
+  filter: saturate(135%);
+  z-index: 0;
+}
+
+/* Main Shell */
+.sing-shell {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  gap: 36px;
+  height: 100vh;
+  padding: 40px 48px;
+  align-items: center;
+}
+
+@media (max-width: 960px) {
+  .sing-shell {
+    grid-template-columns: 1fr;
+    padding: 24px;
+    overflow-y: auto;
+  }
+}
+
+/* Liquid Glass Platter (YourLyrics Solarium material) */
+.liquid-glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(42px) saturate(185%);
+  -webkit-backdrop-filter: blur(42px) saturate(185%);
+  border: 1px solid var(--glass-rim);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06),
+    0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+/* Left Column: Artwork + Transport */
+.player-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px;
+  border-radius: 30px;
+}
+
+.artwork-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 20px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #272736, #14141c);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.artwork-drop-hint {
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-align: center;
+  padding: 16px;
+}
+
+.track-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.track-title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-artist {
+  font-size: 14px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.provider-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--glass-rim-subtle);
+  cursor: pointer;
+  transition: transform 0.2s var(--spring), background 0.2s ease;
+}
+
+.provider-pill:hover {
+  background: rgba(255, 255, 255, 0.2);
+  transform: scale(1.03);
+}
+
+/* Scrubber */
+.scrubber-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scrubber-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+  overflow: hidden;
+  transition: height 0.18s var(--smooth);
+}
+
+.scrubber-track:hover {
+  height: 9px;
+}
+
+.scrubber-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.time-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+/* Transport Controls */
+.transport-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: transform 0.22s var(--spring), background 0.18s ease, opacity 0.18s ease;
+}
+
+.icon-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.icon-btn:active {
+  transform: scale(0.9);
+}
+
+.icon-btn.play-btn {
+  width: 56px;
+  height: 56px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--glass-rim);
+}
+
+.icon-btn svg,
+.icon-btn .yl-symbol-img,
+.sf-icon svg,
+.sf-icon .yl-symbol-img {
+  width: 22px;
+  height: 22px;
+  display: block;
+  object-fit: contain;
+}
+
+.icon-btn.play-btn svg,
+.icon-btn.play-btn .yl-symbol-img {
+  width: 26px;
+  height: 26px;
+}
+
+.file-input-btn {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--glass-rim-subtle);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.file-input-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* Right Column: Synced Lyrics Stage */
+.lyrics-stage {
+  position: relative;
+  height: calc(100vh - 80px);
+  border-radius: 30px;
+  padding: 40px 44px;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 88%, transparent 100%);
+}
+
+.lyrics-stage::-webkit-scrollbar {
+  display: none;
+}
+
+.lyrics-list {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  padding: 120px 0 220px;
+}
+
+.lyric-line {
+  font-size: clamp(24px, 2.8vw, 38px);
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.025em;
+  color: var(--text-muted);
+  filter: blur(2.2px);
+  transform: scale(0.96);
+  transform-origin: left center;
+  cursor: pointer;
+  transition:
+    transform 0.42s var(--spring),
+    filter 0.35s var(--smooth),
+    color 0.28s ease,
+    opacity 0.28s ease;
+}
+
+.lyric-line:hover {
+  filter: blur(0.6px);
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.lyric-line.is-active {
+  color: var(--text-primary);
+  filter: blur(0);
+  transform: scale(1.04);
+}
+
+.lyric-line.is-past {
+  color: rgba(255, 255, 255, 0.32);
+  filter: blur(1.4px);
+  transform: scale(0.97);
+}
+
+.lyric-word {
+  display: inline-block;
+  margin-right: 0.24em;
+  opacity: 0.48;
+  transition: opacity 0.18s ease, transform 0.22s var(--spring), text-shadow 0.22s ease;
+}
+
+.lyric-line.is-active .lyric-word.is-sung {
+  opacity: 1;
+  transform: translateY(-1px);
+  text-shadow: 0 0 24px rgba(255, 255, 255, 0.38);
+}
+
+/*
+ * YourLyrics-inspired 3-State Liquid Glass Sing Control Widget
+ * Anchored bottom-right, morphing springily:
+ *   off:      48x48 circle
+ *   on:       48x112 vertical capsule
+ *   dragging: 84x196 expanded capsule
+ */
+.sing-widget-anchor {
+  position: fixed;
+  right: 40px;
+  bottom: 40px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.sing-capsule {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 999px;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  transition:
+    width 0.36s var(--spring),
+    height 0.36s var(--spring),
+    transform 0.22s var(--spring),
+    box-shadow 0.28s ease;
+}
+
+.sing-capsule.is-active {
+  width: 48px;
+  height: 118px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 18px 46px rgba(250, 45, 72, 0.28);
+}
+
+.sing-capsule.is-active.is-dragging {
+  width: 84px;
+  height: 196px;
+  transform: scale(1.03);
+}
+
+.sing-capsule-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.72));
+  transition: height 0.08s linear;
+  pointer-events: none;
+}
+
+.sing-capsule:not(.is-active) .sing-capsule-fill {
+  height: 0% !important;
+}
+
+.sing-capsule-icon {
+  position: relative;
+  z-index: 2;
+  width: 24px;
+  height: 24px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: transform 0.28s var(--spring);
+}
+
+.sing-capsule.is-active .sing-capsule-icon {
+  filter: invert(1);
+}
+
+.sing-capsule-label {
+  position: absolute;
+  top: 10px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.92);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.sing-capsule.is-active .sing-capsule-label {
+  opacity: 1;
+}
+
+/* Liquid Glass Sing Settings / Model Modal */
+.sing-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease;
+}
+
+.sing-modal-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sing-modal {
+  width: min(440px, calc(100vw - 32px));
+  border-radius: 26px;
+  padding: 24px;
+  transform: scale(0.94) translateY(10px);
+  transition: transform 0.32s var(--spring);
+}
+
+.sing-modal-backdrop.is-open .sing-modal {
+  transform: scale(1) translateY(0);
+}
+
+.sing-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.sing-modal-header h2 {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.sing-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.sing-modal-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--glass-rim-subtle);
+}
+
+.sing-modal-row strong {
+  color: var(--text-primary);
+}
+
+.sing-horizontal-slider {
+  width: 100%;
+  accent-color: #ffffff;
+  cursor: pointer;
+}

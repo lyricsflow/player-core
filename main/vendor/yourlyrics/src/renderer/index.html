@@ -22,14 +22,8 @@
     <div id="app">
     <canvas class="backdrop" aria-hidden="true"></canvas>
     <div class="drag-region">
-      <button class="lf-dismiss-btn" id="lf-dismiss-btn" type="button" aria-label="Close player" title="Close player">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M6 6l12 12M18 6L6 18" />
-        </svg>
-      </button>
       <!-- Windows, Linux, and macOS: the titlebar draws custom macOS-style
-           traffic lights with a window pin button. Hovering the top-left area
-           reveals them smoothly; moving the pointer away hides them. -->
+           traffic lights in Electron; on web only the close fullscreen button shows. -->
       <div class="window-controls" hidden>
         <button class="window-control window-control--close" type="button"
           data-window-action="close" aria-label="Close" title="Close"></button>
@@ -39,6 +33,20 @@
           data-window-action="maximize" aria-label="Maximize" title="Maximize"></button>
         <button class="window-control window-control--pin" type="button"
           data-window-action="pin" aria-label="Pin window" title="Pin window (Always on Top)"></button>
+      </div>
+      <div class="lf-top-pill" id="lf-top-pill">
+        <button class="lf-pill-btn lf-dismiss-btn" id="lf-dismiss-btn" type="button" aria-label="Close fullscreen" title="Close fullscreen">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+        <button class="lf-pill-btn lf-mini-window-btn" id="lf-mini-window-btn" type="button" aria-label="Mini Player" title="Mini Player">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <rect x="2.25" y="3.75" width="15.5" height="12.5" rx="2.6" stroke="currentColor" stroke-width="1.9" />
+            <path d="M6.2 7.2L9.8 10.8M6.2 7.2H9.3M6.2 7.2V10.3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            <rect x="10.8" y="11.2" width="11" height="8.6" rx="2.4" fill="currentColor" />
+          </svg>
+        </button>
       </div>
     </div>
     <main class="stage">
@@ -242,7 +250,9 @@
         </div>
       </div>
     </div>
+    <link rel="stylesheet" href="styles/sing-control.css" />
     <script type="module" src="lyricsflow-bridge.js"></script>
     <script type="module" src="renderer.js"></script>
+    <script type="module" src="ui/sing-control.js"></script>
   </body>
 </html>

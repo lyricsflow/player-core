@@ -703,3 +703,40 @@ html, body, button, input, select, textarea {
   content-visibility: auto;
   contain-intrinsic-size: 320px;
 }
+
+
+/* ══════════════════════════════════════════════════
+   SOLARIUM LIQUID GLASS CONTROLS (Off / Semi / Full)
+   ══════════════════════════════════════════════════ */
+.lf-solarium-managed.is-solarium-glass {
+  isolation: isolate;
+  background: transparent !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+.lf-solarium-managed.is-solarium-glass > :not(.solarium-control__glass) {
+  position: relative;
+  z-index: 1;
+}
+
+[data-liquid-glass="off"] .solarium-control__glass,
+[data-liquid-glass="off"] .solarium-preview-player__glass,
+[data-liquid-glass="off"] .solarium-lyrics-toggle__glass {
+  display: none !important;
+}
+
+[data-liquid-glass="off"] .am-preview-mini-player.is-solarium-glass,
+[data-liquid-glass="off"] .aero-menu,
+[data-liquid-glass="off"] .lf-select,
+[data-liquid-glass="off"] .am-album-glass-circle-btn,
+[data-liquid-glass="off"] .am-shelf-arrow-btn {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(34, 34, 38, 0.96) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25) !important;
+}

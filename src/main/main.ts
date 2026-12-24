@@ -12,6 +12,10 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { applyAcrylic, watchAcrylic, useDwmBackdrop, winBuild } from './acrylic.js';
 import { initDiscordRPC, setActivity, clearActivity } from './discordRpc.js';
 import { initAutoUpdater, checkForUpdates, quitAndInstall } from './updater.js';
+import { registerLocalLibraryIpc } from './localLibrary.js';
+import { registerSecureAuthIpc } from './secureAuth.js';
+import { registerLyricsOverlayIpc } from './lyricsOverlay.js';
+import { registerDesktopIntegrationIpc } from './desktopIntegration.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,6 +42,7 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('high-dpi-support', '1');
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=4096');
+app.commandLine.appendSwitch('max-active-webgl-contexts', '160');
 if (process.platform === 'win32') {
   app.setAppUserModelId('LyricsFlow');
 
@@ -273,7 +278,7 @@ function createMiniPlayer() {
       nodeIntegration: false,
       contextIsolation: true,
       webSecurity: false,
-      preload: path.join(__dirname, 'preload.cjs')
+      preload: resolvePreloadPath()
     }
   });
 
@@ -364,6 +369,12 @@ function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template as Electron.MenuItemConstructorOptions[]));
 }
 
+function resolvePreloadPath() {
+  const sibling = path.join(__dirname, 'preload.cjs');
+  if (fs.existsSync(sibling)) return sibling;
+  return path.join(__dirname, '..', 'preload', 'preload.cjs');
+}
+
 function createWindow() {
   const appIcon = nativeImage.createFromPath(APP_ICON_PATH);
 
@@ -384,7 +395,7 @@ function createWindow() {
       contextIsolation: true,
       webSecurity: false,
       backgroundThrottling: false,
-      preload: path.join(__dirname, 'preload.cjs')
+      preload: resolvePreloadPath()
     }
   };
 
@@ -661,6 +672,10 @@ app.whenReady().then(() => {
 
   buildMenu();
   createWindow();
+  registerLocalLibraryIpc(() => mainWindow);
+  registerSecureAuthIpc();
+  registerLyricsOverlayIpc();
+  registerDesktopIntegrationIpc(() => mainWindow);
 
   // Check initial CLI argument for deep links or local audio files on launch
   const initialUrl = process.argv.find(arg => arg.startsWith('lyricsflow://') || (arg.includes('trylyricsflow.com') && !arg.includes('api.trylyricsflow.com')));

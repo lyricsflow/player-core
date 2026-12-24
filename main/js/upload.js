@@ -11,6 +11,9 @@ function buildStreamUrl(songId, lang = 'en-US') {
   if (quality === 'Hi-Res Lossless (ALAC)') {
     return `${base}/stream?song=${songId}&codec=hi-alac&fallback=false&l=${lang}&websupport=true`;
   }
+  if (quality === 'Dolby Atmos (Binaural)') {
+    return `${base}/stream?song=${songId}&codec=atmos-binaural&l=${lang}&websupport=true`;
+  }
   if (quality === 'Dolby Atmos / Spatial') {
     return `${base}/stream?song=${songId}&codec=atmos&fallback=false&l=${lang}&websupport=true`;
   }
@@ -19,6 +22,7 @@ function buildStreamUrl(songId, lang = 'en-US') {
   }
   return `${base}/stream?song=${songId}&codec=aac&l=${lang}`;
 }
+if (typeof window !== 'undefined') window.buildStreamUrl = buildStreamUrl;
 import { aeroPrompt, aeroConfirm } from './aero-dialog.js';
 import { addTrackToQueue, clearQueue, bulkReplaceQueue, setCurrentIndex, getPlaylists, createPlaylist, addTrackToPlaylist, getPlaylistTracks, deletePlaylist, updatePlaylistTrack, findTrackInPlaylist } from './router.js';
 import { parseAudioMetadata } from './metadata-parser.js';
@@ -30,7 +34,27 @@ import { escapeHTML } from './security-utils.js';
 import { t, getCurrentLang, setLanguage, applyDOMTranslations, formatLocalizedDate, formatLocalizedYear } from './i18n.js';
 import { localizeAmpResponseInPlace, localizeEntityListInPlace, fetchLocalizedEntity, applyArabicMetadataToEntity, isArabicLocaleActive } from './arabic-metadata.js';
 import { checkFirstTimeSetup, getUserProfile, openProfileSettingsModal, updateProfileUI, enforceAuthLock, isUserAuthenticated } from './user-profile.js';
-import { hasListenedSongs, getListeningHistory, generateTopPicks, getRecentlyPlayed10, generateMoreFromArtist, generateStationsForYou, generateMadeForYouMix, getMadeForYouEligibility, getWrappedStats, generate90Recommendations } from './algorithm.js';
+import {
+  hasListenedSongs,
+  getListeningHistory,
+  generateTopPicks,
+  getRecentlyPlayed10,
+  generateMoreFromArtist,
+  generateStationsForYou,
+  generateMadeForYouMix,
+  getMadeForYouEligibility,
+  getWrappedStats,
+  generate90Recommendations,
+  generateCurrentObsessionsShelf,
+  generateRediscoverShelf,
+  generateEraShelves,
+  generateMusicVideoShelf,
+  rerankMixLive,
+  getTuners,
+  setTuners,
+  recordShelfMetric
+} from './algorithm.js';
+import { recordQueueAdd, recordLyricsEngagement, recordSearchPlay, markSuggestLess, muteArtist, muteTrack, toggleSuperFavorite, isSuperFavorite } from './taste-signals.js';
 import { renderExtendedCardBlur, mountHeroVideoProgressiveBlur } from './progressive-blur-surface.js';
 import { LiquidGlassMenuView } from '../vendor/yourlyrics/src/renderer/solarium/index.js';
 import { capturePreviewBackdrop } from './preview-player.js';
@@ -821,6 +845,9 @@ document.addEventListener('DOMContentLoaded', () => {
     document.documentElement.style.removeProperty('--am-album-bg');
     document.documentElement.style.removeProperty('--am-album-alt-bg');
     document.documentElement.style.removeProperty('--am-album-secondary');
+    if (typeof updateSidebarVariableBlur === 'function') {
+      updateSidebarVariableBlur({ imageUrl: null, tintColor: '#262628' });
+    }
     window.dispatchEvent(new CustomEvent('am-theme-change'));
   }
 
@@ -870,6 +897,9 @@ document.addEventListener('DOMContentLoaded', () => {
         mainEl.style.setProperty('--am-page-theme-bg', `radial-gradient(ellipse 110% 70% at 50% -10%, rgba(${r}, ${g}, ${b}, 0.5) 0%, rgba(${Math.round(r * 0.4)}, ${Math.round(g * 0.4)}, ${Math.round(b * 0.4)}, 0.25) 55%, #0a0a0a 100%)`);
         mainEl.style.setProperty('--am-page-theme-accent', `rgb(${r}, ${g}, ${b})`);
         if (isAlbumCanvas) applyAlbumCanvasTheme(r, g, b, rawSecondaryHex);
+        else if (typeof updateSidebarVariableBlur === 'function') {
+          updateSidebarVariableBlur({ imageUrl: artUrl || null, tintColor: `rgb(${Math.round(r * 0.6)}, ${Math.round(g * 0.6)}, ${Math.round(b * 0.6)})` });
+        }
         return;
       }
     }
@@ -912,6 +942,9 @@ document.addEventListener('DOMContentLoaded', () => {
           mainEl.style.setProperty('--am-page-theme-bg', `radial-gradient(ellipse 110% 70% at 50% -10%, rgba(${dr}, ${dg}, ${db}, 0.45) 0%, rgba(${Math.round(dr * 0.4)}, ${Math.round(dg * 0.4)}, ${Math.round(db * 0.4)}, 0.2) 60%, #0a0a0a 100%)`);
           mainEl.style.setProperty('--am-page-theme-accent', `rgb(${dr}, ${dg}, ${db})`);
           if (isAlbumCanvas) applyAlbumCanvasTheme(r, g, b, rawSecondaryHex);
+          else if (typeof updateSidebarVariableBlur === 'function') {
+            updateSidebarVariableBlur({ imageUrl: artUrl || null, tintColor: `rgb(${Math.round(dr * 0.6)}, ${Math.round(dg * 0.6)}, ${Math.round(db * 0.6)})` });
+          }
         }
       } catch (_) { }
     };
@@ -1009,7 +1042,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (pageId === 'library-hub') renderLibraryHubPage();
     if (pageId === 'library-artists') renderLibraryArtistsPage();
     if (pageId === 'library-albums') renderLibraryAlbumsPage();
-    if (pageId === 'playlists') renderPlaylistsPage();
+    if (pageId === 'playlists' && !options.skipRender) renderPlaylistsPage();
     if (pageId === 'songs') renderFavoritesPage();
     if (pageId === 'recent') renderRecentPage();
 
@@ -1267,7 +1300,7 @@ document.addEventListener('DOMContentLoaded', () => {
     songViewContent.innerHTML = `<div class="am-loading-msg">${t('loading')}</div>`;
 
     try {
-      const lang = getCurrentLang() || 'en-GB';
+      const lang = isArabicLocaleActive() ? 'ar' : (getCurrentLang() || 'en-GB');
       const catalogUrl = `${API_BASE}/v1/catalog/kz/songs/${songId}?art[url]=f&extend=audioTraits,lyricsExcerpt,offers&fields[albums]=artistName,artistUrl,artwork,name,url&fields[artists]=name,url&format[resources]=map&include=albums,artists,credits,lyrics,music-videos&l=${lang}&platform=web`;
       const res = await fetch(catalogUrl);
       if (!res.ok) throw new Error(`Status ${res.status}`);
@@ -1441,6 +1474,9 @@ document.addEventListener('DOMContentLoaded', () => {
               <button type="button" class="am-album-glass-circle-btn ${inLib ? 'is-in-lib' : ''}" id="song-view-add-btn" title="${inLib ? t('ctx_in_library') : t('ctx_add_library')}" aria-label="${t('ctx_add_library')}">
                 <span id="song-lib-icon">${inLib ? '✓' : songAddSvg}</span>
               </button>
+              <button type="button" class="am-album-glass-circle-btn ${isPinned(songId, 'song') ? 'is-pinned' : ''}" id="song-view-pin-btn" title="${isPinned(songId, 'song') ? (t('ctx_unpin') || 'Unpin') : (t('ctx_pin') || 'Pin')}" aria-label="${t('ctx_pin') || 'Pin'}">
+                ${PIN_ICON_SVG}
+              </button>
               <button type="button" class="am-album-glass-circle-btn" id="song-view-more-btn" title="More" aria-label="More">
                 ${songMoreSvg}
               </button>
@@ -1536,6 +1572,25 @@ document.addEventListener('DOMContentLoaded', () => {
         };
       }
 
+      const songPinBtn = songViewContent.querySelector('#song-view-pin-btn');
+      if (songPinBtn) {
+        songPinBtn.onclick = () => {
+          const nowPinned = togglePinItem({
+            id: songId,
+            type: 'song',
+            name: songTitle,
+            artist: artistName,
+            album: albumName,
+            albumId: authenticAlbumId,
+            artistId,
+            artUrl: coverArt
+          });
+          songPinBtn.classList.toggle('is-pinned', nowPinned);
+          songPinBtn.title = nowPinned ? (t('ctx_unpin') || 'Unpin') : (t('ctx_pin') || 'Pin');
+          showToast({ message: nowPinned ? (t('ctx_pinned') || 'Pinned') : (t('ctx_unpinned') || 'Unpinned') });
+        };
+      }
+
       const songMoreBtn = songViewContent.querySelector('#song-view-more-btn');
       if (songMoreBtn) {
         songMoreBtn.onclick = (e) => {
@@ -1579,6 +1634,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const fullLyricsBtn = songViewContent.querySelector('#song-view-full-lyrics-btn');
       if (fullLyricsBtn) {
         fullLyricsBtn.onclick = () => {
+          recordLyricsEngagement({
+            id: songId,
+            title: songTitle,
+            artist: artistName,
+            artistId
+          }, 'open');
           openAppleMusicLyricsModal({
             title: songTitle,
             artist: artistName,
@@ -1772,7 +1833,7 @@ document.addEventListener('DOMContentLoaded', () => {
       let otherAlbums = [];
       if (artistId && /^\d+$/.test(String(artistId))) {
         try {
-          const res = await fetch(`${API_BASE}/artist/albums?artist=${artistId}&limit=25&l=${getCurrentLang()}`);
+          const res = await fetch(`${API_BASE}/artist/albums?artist=${artistId}&limit=100&l=${getCurrentLang()}`);
           if (res.ok) {
             const data = await res.json();
             otherAlbums = data.data || [];
@@ -1913,12 +1974,13 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   const HOME_PLAY_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5.14v13.72c0 .93 1.02 1.5 1.81 1.01l11.02-6.86a1.19 1.19 0 0 0 0-2.02L9.81 4.13A1.19 1.19 0 0 0 8 5.14z"/></svg>`;
+  const PIN_ICON_SVG = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
 
   function buildPowerswooshEyebrow(item, idx) {
-    if (item.isLatest) return 'Listen Again';
-    if (item.type === 'artist') return 'Artist Spotlight';
-    if (item.type === 'album') return idx % 2 === 0 ? 'Featured Album' : 'Based on Your Listening';
-    return idx % 2 === 0 ? 'Picked for You' : 'New for You';
+    if (item.isLatest) return t('home_listen_again');
+    if (item.type === 'artist') return t('home_artist_spotlight');
+    if (item.type === 'album') return idx % 2 === 0 ? t('home_featured_album') : t('home_based_on_listening');
+    return idx % 2 === 0 ? t('home_picked_for_you') : t('home_new_for_you');
   }
 
   async function showMadeForYouMixView(entry, { forceRefresh = false } = {}) {
@@ -1933,7 +1995,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const profile = getUserProfile();
     const displayTitle = entry.id === 'personal-station'
-      ? `${profile.name || 'Your'}'s Station`
+      ? (profile.name ? t('home_user_station', { name: profile.name }) : t('home_your_station'))
       : entry.title;
 
     playlistViewContent.innerHTML = `
@@ -1943,7 +2005,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <video autoplay loop muted playsinline poster="${escapeHTML(entry.poster || '')}" data-m3u8="${escapeHTML(entry.file)}"></video>
         </div>
         <div class="am-mfy-meta">
-          <span class="am-mfy-eyebrow">${escapeHTML(entry.eyebrow || 'Made for You')}</span>
+          <span class="am-mfy-eyebrow">${escapeHTML(entry.eyebrow || t('home_made_for_you_eyebrow'))}</span>
           <h1 class="am-mfy-title">${escapeHTML(displayTitle)}</h1>
           <p class="am-mfy-subtitle">Building your personalized mix from your listening history...</p>
         </div>
@@ -1966,7 +2028,7 @@ document.addEventListener('DOMContentLoaded', () => {
             <video autoplay loop muted playsinline poster="${escapeHTML(entry.poster || '')}" data-m3u8="${escapeHTML(entry.file)}"></video>
           </div>
           <div class="am-mfy-meta">
-            <span class="am-mfy-eyebrow">${escapeHTML(entry.eyebrow || 'Made for You')}</span>
+            <span class="am-mfy-eyebrow">${escapeHTML(entry.eyebrow || t('home_made_for_you_eyebrow'))}</span>
             <h1 class="am-mfy-title">${escapeHTML(displayTitle)}</h1>
             <p class="am-mfy-subtitle">${escapeHTML(mix.description)}</p>
           </div>
@@ -1986,12 +2048,13 @@ document.addEventListener('DOMContentLoaded', () => {
         <span class="am-mfy-track-num">${i + 1}</span>
         <img class="am-mfy-track-art" src="${cleanArtworkUrl(tr.artUrl, 120, 120)}" loading="lazy" referrerpolicy="no-referrer" alt="">
         <div class="am-mfy-track-info">
-          <div class="am-mfy-track-name">${escapeHTML(tr.title)}</div>
-          <div class="am-mfy-track-artist">${escapeHTML(tr.artist)}</div>
+          <div class="am-mfy-track-name">${escapeHTML(tr.title)}${tr.badge ? ` <span class="am-mfy-track-badge">${escapeHTML(tr.badge)}</span>` : ''}</div>
+          <div class="am-mfy-track-artist">${escapeHTML(tr.artist)}${tr.reason ? ` · <span class="am-rec-reason">${escapeHTML(tr.reason)}</span>` : ''}</div>
         </div>
         <div class="am-mfy-track-album">${escapeHTML(tr.album || '')}</div>
       </div>
     `).join('');
+    recordShelfMetric(entry.id, 'impressions');
 
     const isWrapped = entry.section === 'replay' || String(entry.id || '').startsWith('replay-');
     const wrappedStats = isWrapped ? getWrappedStats() : null;
@@ -2027,7 +2090,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <video autoplay loop muted playsinline poster="${escapeHTML(entry.poster || '')}" data-m3u8="${escapeHTML(entry.file)}"></video>
         </div>
         <div class="am-mfy-meta">
-          <span class="am-mfy-eyebrow">${escapeHTML(entry.eyebrow || 'Made for You')}</span>
+          <span class="am-mfy-eyebrow">${escapeHTML(entry.eyebrow || t('home_made_for_you_eyebrow'))}</span>
           <h1 class="am-mfy-title">${escapeHTML(displayTitle)}</h1>
           <p class="am-mfy-subtitle">${escapeHTML(mix.description)}</p>
           <p class="am-mfy-subtitle" style="font-size: 12px; opacity: 0.72;">${escapeHTML(mix.artistsSummary)} • ${mix.tracks.length} songs</p>
@@ -2105,6 +2168,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const homeGreetingHeading = document.getElementById('home-greeting-heading');
     if (homeGreetingHeading) {
       homeGreetingHeading.textContent = t('nav_home') || 'Home';
+      mountHomeTunerControl(homeGreetingHeading);
     }
 
     const homeGreetingTitle = document.getElementById('home-recommended-title');
@@ -2148,7 +2212,7 @@ document.addEventListener('DOMContentLoaded', () => {
             `);
 
             if (i === 0 && stationEntry) {
-              const stationName = `${profile.name || 'Your'}'s Station`;
+              const stationName = profile.name ? t('home_user_station', { name: profile.name }) : t('home_your_station');
               cards.push(`
                 <article class="am-powerswoosh-card am-powerswoosh-card--video animate-fade" data-kind="station-mix">
                   <div class="am-powerswoosh-media">
@@ -2156,11 +2220,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     <video class="am-powerswoosh-video" autoplay loop muted playsinline poster="${escapeHTML(stationEntry.poster)}" data-m3u8="${escapeHTML(stationEntry.file)}"></video>
                     <div class="am-powerswoosh-scrim" aria-hidden="true"></div>
                   </div>
-                  <button class="am-powerswoosh-play-btn" type="button" title="${t('ctx_play') || 'Play'}" aria-label="Play ${escapeHTML(stationName)}">${HOME_PLAY_SVG}</button>
+                  <button class="am-powerswoosh-play-btn" type="button" title="${t('ctx_play') || 'Play'}" aria-label="${t('ctx_play') || 'Play'} ${escapeHTML(stationName)}">${HOME_PLAY_SVG}</button>
                   <div class="am-powerswoosh-chin">
-                    <p class="am-powerswoosh-eyebrow">Made for You</p>
+                    <p class="am-powerswoosh-eyebrow">${escapeHTML(t('home_made_for_you_eyebrow'))}</p>
                     <p class="am-powerswoosh-title">${escapeHTML(stationName)}</p>
-                    <p class="am-powerswoosh-sub">${escapeHTML(topArtistNames.slice(0, 3).join(', ') || 'Personalized Mix')}</p>
+                    <p class="am-powerswoosh-sub">${escapeHTML(topArtistNames.slice(0, 3).join(', ') || t('home_personalized_mix'))}</p>
                   </div>
                 </article>
               `);
@@ -2403,11 +2467,13 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="am-home-square-card animate-fade" data-type="${item.type}" data-id="${item.id}" data-idx="${i}">
               <div class="am-home-square-art-wrap">
                 <img src="${cleanArtworkUrl(item.artUrl, 360, 360)}" loading="lazy" referrerpolicy="no-referrer" class="am-home-square-art ${item.type === 'artist' ? 'artist-circle' : ''}" alt="">
+                ${item.badge ? `<span class="am-rec-badge">${escapeHTML(item.badge)}</span>` : ''}
                 <button class="am-home-square-play-btn" type="button" aria-label="Play ${escapeHTML(item.title)}">${HOME_PLAY_SVG}</button>
                 <button class="am-card-3dots-btn" type="button" data-id="${item.id}" data-idx="${i}">•••</button>
               </div>
               <div class="am-home-square-title">${escapeHTML(item.title)}</div>
               <div class="am-home-square-sub">${escapeHTML(item.subtitle)}</div>
+              ${item.reason ? `<div class="am-rec-reason">${escapeHTML(item.reason)}</div>` : ''}
             </div>
           `).join('');
 
@@ -2457,6 +2523,172 @@ document.addEventListener('DOMContentLoaded', () => {
         recommendedGrid.innerHTML = `<p class="am-error-msg">${t('error')}</p>`;
       }
     }
+
+    renderDynamicHomeShelves(recommendedGrid?.closest('.am-home-section') || document.getElementById('page-home'));
+  }
+
+  function mountHomeTunerControl(headingEl) {
+    const parent = headingEl?.parentElement;
+    if (!parent || parent.querySelector('.am-home-tuner-wrap')) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'am-home-tuner-wrap';
+    const tuners = getTuners();
+    wrap.innerHTML = `
+      <button type="button" class="am-home-tuner-btn" title="Tune Recommendations">Tune Mix</button>
+      <div class="am-home-tuner-popover hidden">
+        <div class="am-tuner-row">
+          <div class="am-tuner-labels"><span>Familiar</span><span>Discovery</span></div>
+          <input type="range" min="0" max="1" step="0.05" data-tuner="familiarVsDiscovery" value="${tuners.familiarVsDiscovery}">
+        </div>
+        <div class="am-tuner-row">
+          <div class="am-tuner-labels"><span>Chill</span><span>Hype</span></div>
+          <input type="range" min="0" max="1" step="0.05" data-tuner="chillVsHype" value="${tuners.chillVsHype}">
+        </div>
+        <div class="am-tuner-row">
+          <div class="am-tuner-labels"><span>Classic</span><span>New</span></div>
+          <input type="range" min="0" max="1" step="0.05" data-tuner="classicVsNew" value="${tuners.classicVsNew}">
+        </div>
+      </div>
+    `;
+    parent.appendChild(wrap);
+    const btn = wrap.querySelector('.am-home-tuner-btn');
+    const pop = wrap.querySelector('.am-home-tuner-popover');
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      pop.classList.toggle('hidden');
+    };
+    pop.querySelectorAll('input[data-tuner]').forEach(inp => {
+      inp.oninput = () => {
+        const key = inp.dataset.tuner;
+        const updated = setTuners({ [key]: parseFloat(inp.value) });
+        rerankMixLive('personal-station', updated);
+      };
+    });
+    document.addEventListener('click', (e) => {
+      if (!wrap.contains(e.target)) pop.classList.add('hidden');
+    });
+  }
+
+  async function renderDynamicHomeShelves(anchorEl) {
+    const pageHome = document.getElementById('page-home');
+    if (!pageHome) return;
+    let host = document.getElementById('home-dynamic-shelves');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'home-dynamic-shelves';
+      if (anchorEl && anchorEl.parentNode === pageHome) {
+        anchorEl.after(host);
+      } else {
+        pageHome.appendChild(host);
+      }
+    }
+
+    const [obsessions, rediscover, eras, videos] = await Promise.all([
+      generateCurrentObsessionsShelf(),
+      generateRediscoverShelf(),
+      generateEraShelves(),
+      generateMusicVideoShelf()
+    ]);
+
+    const shelfBlocks = [];
+    const renderSquareShelf = (id, title, items) => {
+      if (!items || items.length === 0) return '';
+      recordShelfMetric(id, 'impressions');
+      return `
+        <section class="am-home-section am-dynamic-shelf" data-shelf-id="${escapeHTML(id)}">
+          <h2 class="am-home-section-title">${escapeHTML(title)}</h2>
+          <div class="am-home-scroll">
+            ${items.map((item, idx) => `
+              <div class="am-home-square-card" data-shelf="${escapeHTML(id)}" data-idx="${idx}">
+                <div class="am-home-square-art-wrap">
+                  <img src="${cleanArtworkUrl(item.artUrl, 360, 360)}" loading="lazy" referrerpolicy="no-referrer" class="am-home-square-art" alt="">
+                  ${item.badge ? `<span class="am-rec-badge">${escapeHTML(item.badge)}</span>` : ''}
+                </div>
+                <div class="am-home-square-title">${escapeHTML(item.title)}</div>
+                <div class="am-home-square-sub">${escapeHTML(item.subtitle || item.artist || '')}</div>
+                ${item.reason ? `<div class="am-rec-reason">${escapeHTML(item.reason)}</div>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      `;
+    };
+
+    if (obsessions.length > 0) shelfBlocks.push(renderSquareShelf('current-obsessions', 'Current Obsessions', obsessions));
+    if (rediscover.length > 0) shelfBlocks.push(renderSquareShelf('rediscover', 'Rediscover', rediscover));
+
+    // Special mixes: Discovery Only (#86) & Comfort Zone (#87)
+    shelfBlocks.push(`
+      <section class="am-home-section am-dynamic-shelf" data-shelf-id="special-mixes">
+        <h2 class="am-home-section-title">Tailored Modes</h2>
+        <div class="am-home-scroll">
+          <div class="am-home-square-card am-special-mix-card" data-mix-id="discovery-only">
+            <div class="am-home-square-art-wrap">
+              <img src="favicon.svg" class="am-home-square-art" alt="">
+              <span class="am-rec-badge">100% New</span>
+            </div>
+            <div class="am-home-square-title">Discovery Only</div>
+            <div class="am-home-square-sub">Unheard tracks & deep cuts</div>
+          </div>
+          <div class="am-home-square-card am-special-mix-card" data-mix-id="comfort-only">
+            <div class="am-home-square-art-wrap">
+              <img src="favicon.svg" class="am-home-square-art" alt="">
+              <span class="am-rec-badge">Comfort</span>
+            </div>
+            <div class="am-home-square-title">Comfort Zone</div>
+            <div class="am-home-square-sub">Zero-skip proven favorites</div>
+          </div>
+        </div>
+      </section>
+    `);
+
+    eras.forEach(era => shelfBlocks.push(renderSquareShelf(era.id, era.title, era.items)));
+    if (videos.length > 0) shelfBlocks.push(renderSquareShelf('music-videos', 'Music Videos For You', videos));
+
+    host.innerHTML = shelfBlocks.join('');
+    const shelfMap = new Map([
+      ['current-obsessions', obsessions],
+      ['rediscover', rediscover],
+      ['music-videos', videos],
+      ...eras.map(e => [e.id, e.items])
+    ]);
+
+    host.querySelectorAll('.am-special-mix-card').forEach(card => {
+      card.onclick = () => {
+        const mixId = card.dataset.mixId;
+        showMadeForYouMixView({
+          id: mixId,
+          title: mixId === 'discovery-only' ? 'Discovery Only' : 'Comfort Zone',
+          eyebrow: 'Tailored Mode',
+          poster: 'favicon.svg',
+          file: ''
+        });
+      };
+    });
+
+    host.querySelectorAll('.am-home-square-card[data-shelf]').forEach(card => {
+      card.onclick = () => {
+        const shelfId = card.dataset.shelf;
+        const idx = parseInt(card.dataset.idx, 10);
+        const item = (shelfMap.get(shelfId) || [])[idx];
+        if (!item) return;
+        recordShelfMetric(shelfId, 'clicks');
+        if (item.type === 'song') {
+          loadRemoteTrack({
+            trackId: item.id,
+            trackName: item.title,
+            artistName: item.subtitle || item.artist,
+            artistId: item.artistId || null,
+            artworkUrl100: item.artUrl,
+            _shelf: shelfId
+          });
+        } else if (item.type === 'album' || item.type === 'albums') {
+          showAlbumView(item.id, item.title);
+        } else if (item.type === 'playlists') {
+          showPlaylistView(item.id, item.title);
+        }
+      };
+    });
   }
 
   // ── "New" Page (Apple Music /kz/new 1:1 Editorial Layout) ──
@@ -2467,7 +2699,7 @@ document.addEventListener('DOMContentLoaded', () => {
     pageNew.innerHTML = `
       <div class="am-new-page">
         <header class="am-new-header">
-          <h1 class="am-new-title">New</h1>
+          <h1 class="am-new-title" data-i18n="nav_new">${escapeHTML(t('nav_new'))}</h1>
         </header>
         <div id="new-page-content" class="am-new-content">
           <div class="am-loading-msg">${t('loading')}</div>
@@ -2478,7 +2710,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const contentEl = pageNew.querySelector('#new-page-content');
 
     try {
-      const url = `${API_BASE}/v1/editorial/kz/groupings?art%5Burl%5D=c%2Cf&extend=artistUrl%2CeditorialArtwork%2CplainEditorialNotes&extend%5Bstation-events%5D=editorialVideo&fields%5Balbums%5D=artistName%2CartistUrl%2Cartwork%2CcontentRating%2CeditorialArtwork%2CplainEditorialNotes%2Cname%2CplayParams%2CreleaseDate%2Curl%2CtrackCount&fields%5Bartists%5D=name%2Curl%2Cartwork%2CeditorialArtwork%2CgenreNames%2CplainEditorialNotes&format%5Bresources%5D=map&include%5Balbums%5D=artists&include%5Bmusic-videos%5D=artists&include%5Bsongs%5D=artists&include%5Bstations%5D=events%2Cradio-show&l=en-GB&name=music&omit%5Bresource%3Aartists%5D=autos&platform=web&relate%5Bsongs%5D=albums&tabs=subscriber`;
+      const editorialLang = encodeURIComponent(getCurrentLang() || 'en-GB');
+      const url = `${API_BASE}/v1/editorial/eg/groupings?art%5Burl%5D=c%2Cf&extend=artistUrl%2CeditorialArtwork%2CplainEditorialNotes&extend%5Bstation-events%5D=editorialVideo&fields%5Balbums%5D=artistName%2CartistUrl%2Cartwork%2CcontentRating%2CeditorialArtwork%2CplainEditorialNotes%2Cname%2CplayParams%2CreleaseDate%2Curl%2CtrackCount&fields%5Bartists%5D=name%2Curl%2Cartwork%2CeditorialArtwork%2CgenreNames%2CplainEditorialNotes&format%5Bresources%5D=map&include%5Balbums%5D=artists&include%5Bmusic-videos%5D=artists&include%5Bsongs%5D=artists&include%5Bstations%5D=events%2Cradio-show&l=${editorialLang}&name=music&omit%5Bresource%3Aartists%5D=autos&platform=web&relate%5Bsongs%5D=albums&tabs=subscriber`;
       const res = await fetch(url);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
@@ -2505,7 +2738,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }).filter(Boolean);
 
       if (sections.length === 0) {
-        contentEl.innerHTML = `<p class="am-empty-msg">No editorial highlights available right now.</p>`;
+        contentEl.innerHTML = `<p class="am-empty-msg">${escapeHTML(t('new_empty_highlights'))}</p>`;
         return;
       }
 
@@ -2527,11 +2760,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const eyebrowFor = (item, attr) => {
         if (item._editorial?.badgeName) return item._editorial.badgeName;
         if (attr.editorialNotes?.tagline) return attr.editorialNotes.tagline;
-        if (item.type === 'playlists') return 'UPDATED PLAYLIST';
-        if (item.type === 'albums') return 'NEW ALBUM';
-        if (item.type === 'stations') return 'NEW RADIO EPISODE';
-        if (item.type === 'music-videos') return 'NEW MUSIC VIDEO';
-        return 'FEATURED';
+        if (item.type === 'playlists') return t('new_eyebrow_playlist');
+        if (item.type === 'albums') return t('new_eyebrow_album');
+        if (item.type === 'stations') return t('new_eyebrow_station');
+        if (item.type === 'music-videos') return t('new_eyebrow_video');
+        return t('new_eyebrow_featured');
       };
 
       const playSvg = `<svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>`;
@@ -2947,7 +3180,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         playlistsRow.querySelectorAll('.am-standard-media-card').forEach(card => {
           card.onclick = () => {
-            switchPage('playlists');
+            switchPage('playlists', { skipRender: true });
             openLocalPlaylistDetail(parseInt(card.dataset.id, 10));
           };
         });
@@ -3079,7 +3312,7 @@ document.addEventListener('DOMContentLoaded', () => {
         item.onclick = (e) => {
           e.stopPropagation();
           const pId = parseInt(item.dataset.id, 10);
-          switchPage('playlists');
+          switchPage('playlists', { skipRender: true });
           openLocalPlaylistDetail(pId);
         };
       });
@@ -3232,27 +3465,57 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ── Recent Searches (Direct Navigation to Entity) ──
+  function getRecentSearches() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('lyricsflow_recent_searches') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveRecentSearches(items) {
+    try {
+      localStorage.setItem('lyricsflow_recent_searches', JSON.stringify(items.slice(0, 12)));
+    } catch (_) {}
+  }
+
   function renderRecentlySearched() {
     if (!recentlySearchedGrid || !recentlySearchedSection) return;
-    const recents = JSON.parse(localStorage.getItem('lyricsflow_recent_searches') || '[]');
+    const recents = getRecentSearches();
     if (recents.length === 0) {
       recentlySearchedSection.classList.add('hidden');
+      recentlySearchedGrid.innerHTML = '';
       return;
     }
     recentlySearchedSection.classList.remove('hidden');
 
-    recentlySearchedGrid.innerHTML = recents.map(item => `
-      <div class="am-recent-search-chip" data-id="${item.id || ''}" data-type="${item.type || ''}" data-query="${escapeHTML(item.query || '')}" data-title="${escapeHTML(item.title || '')}" data-artist="${escapeHTML(item.artistName || '')}" data-album="${escapeHTML(item.albumName || '')}" data-art="${escapeHTML(item.artUrl || '')}">
-        <img src="${cleanArtworkUrl(item.artUrl, 80, 80)}" class="am-chip-art" loading="lazy" referrerpolicy="no-referrer" alt="">
+    recentlySearchedGrid.innerHTML = recents.map((item, idx) => `
+      <div class="am-recent-search-chip" data-idx="${idx}" data-id="${escapeHTML(String(item.id || ''))}" data-type="${escapeHTML(item.type || '')}" data-query="${escapeHTML(item.query || '')}" data-title="${escapeHTML(item.title || '')}" data-artist="${escapeHTML(item.artistName || '')}" data-album="${escapeHTML(item.albumName || '')}" data-art="${escapeHTML(item.artUrl || '')}">
+        <img src="${cleanArtworkUrl(item.artUrl, 80, 80)}" class="am-chip-art" loading="lazy" referrerpolicy="no-referrer" alt="" onerror="this.src='favicon.svg';">
         <div class="am-chip-info">
           <span class="am-chip-title">${escapeHTML(item.title || item.query)}</span>
           <span class="am-chip-sub">${escapeHTML(item.subtitle || item.type || t('nav_search'))}</span>
         </div>
+        <button type="button" class="am-recent-search-remove" data-remove-idx="${idx}" aria-label="Remove from search history" title="Remove">✕</button>
       </div>
     `).join('');
 
+    recentlySearchedGrid.querySelectorAll('.am-recent-search-remove').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const idx = parseInt(btn.dataset.removeIdx, 10);
+        if (Number.isNaN(idx)) return;
+        const next = getRecentSearches();
+        next.splice(idx, 1);
+        saveRecentSearches(next);
+        renderRecentlySearched();
+      };
+    });
+
     recentlySearchedGrid.querySelectorAll('.am-recent-search-chip').forEach(chip => {
-      chip.onclick = () => {
+      chip.onclick = (e) => {
+        if (e.target.closest('.am-recent-search-remove')) return;
         const id = chip.dataset.id;
         const type = (chip.dataset.type || '').toLowerCase();
         const title = chip.dataset.title;
@@ -3308,28 +3571,31 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function addRecentSearch(query, title, type, artUrl, id = null, extra = {}) {
-    let recents = JSON.parse(localStorage.getItem('lyricsflow_recent_searches') || '[]');
-    const identifier = id || query;
-    recents = recents.filter(r => (r.id ? r.id !== id : r.query !== query));
+    const cleanQuery = String(query || title || '').trim();
+    if (!cleanQuery && !id) return;
+    let recents = getRecentSearches();
+    recents = recents.filter(r => (id ? String(r.id) !== String(id) : String(r.query || '').toLowerCase() !== cleanQuery.toLowerCase()));
 
-    let subtitle = type;
+    let subtitle = type || 'Search';
     if (type === 'songs' || type === 'song') subtitle = extra.artistName ? `Song • ${extra.artistName}` : 'Song';
     else if (type === 'albums' || type === 'album') subtitle = extra.artistName ? `Album • ${extra.artistName}` : 'Album';
-    else if (type === 'record-labels' || type === 'record-label') subtitle = 'RECORD LABEL';
+    else if (type === 'artists' || type === 'artist') subtitle = 'Artist';
+    else if (type === 'record-labels' || type === 'record-label') subtitle = 'Record Label';
     else if (type === 'playlists' || type === 'playlist') subtitle = 'Playlist';
 
     recents.unshift({
       id: id || null,
-      query: query || title,
-      title: title || query,
+      query: cleanQuery,
+      title: title || cleanQuery,
       type: type || 'search',
-      subtitle: subtitle,
+      subtitle,
       artUrl: artUrl || '',
       artistName: extra.artistName || '',
-      albumName: extra.albumName || ''
+      albumName: extra.albumName || '',
+      ts: Date.now(),
     });
-    if (recents.length > 10) recents.pop();
-    localStorage.setItem('lyricsflow_recent_searches', JSON.stringify(recents));
+    saveRecentSearches(recents);
+    renderRecentlySearched();
   }
 
   // ── Search Handling (with Scope Toggle & Live Suggestions Popover) ──
@@ -3591,7 +3857,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     try {
-      const searchUrl = `${API_BASE}/v1/catalog/kz/search?art[music-videos:url]=c&art[url]=f&extend=artistUrl&fields[albums]=artistName,artistUrl,artwork,contentRating,editorialArtwork,editorialNotes,name,playParams,releaseDate,url,trackCount&fields[artists]=url,name,artwork&format[resources]=map&include[albums]=artists&include[music-videos]=artists&include[songs]=artists&include[stations]=radio-show&l=${getCurrentLang() || 'en-GB'}&limit=21&omit[resource]=autos&platform=web&relate[albums]=artists&relate[songs]=albums&term=${encodeURIComponent(query)}&types=activities,albums,apple-curators,artists,curators,editorial-items,music-movies,music-videos,playlists,record-labels,songs,stations,tv-episodes,uploaded-videos&with=lyricHighlights,lyrics,naturalLanguage,serverBubbles,subtitles`;
+      const searchUrl = `${API_BASE}/v1/catalog/kz/search?art[music-videos:url]=c&art[url]=f&extend=artistUrl&fields[albums]=artistName,artistUrl,artwork,contentRating,editorialArtwork,editorialNotes,name,playParams,releaseDate,url,trackCount&fields[artists]=url,name,artwork&format[resources]=map&include[albums]=artists&include[music-videos]=artists&include[songs]=artists&include[stations]=radio-show&l=${isArabicLocaleActive() ? 'ar' : (getCurrentLang() || 'en-GB')}&limit=21&omit[resource]=autos&platform=web&relate[albums]=artists&relate[songs]=albums&term=${encodeURIComponent(query)}&types=activities,albums,apple-curators,artists,curators,editorial-items,music-movies,music-videos,playlists,record-labels,songs,stations,tv-episodes,uploaded-videos&with=lyricHighlights,lyrics,naturalLanguage,serverBubbles,subtitles`;
       const res = await fetch(searchUrl);
       if (!res.ok) throw new Error(`Search error ${res.status}`);
       const rawData = await res.json();
@@ -3645,11 +3911,30 @@ document.addEventListener('DOMContentLoaded', () => {
       const attr = item.attributes || {};
       const artUrl = cleanArtworkUrl(attr.artwork?.url, 300, 300);
       const isArtist = item.type === 'artists';
-      const badgeKey = item.type === 'artists' ? 'badge_artist' :
-        item.type === 'albums' ? 'badge_album' :
-          item.type === 'songs' ? 'badge_song' :
-            item.type === 'playlists' ? 'badge_playlist' :
-              item.type === 'music_video' || item.type === 'music-videos' ? 'badge_video' : 'badge_song';
+      const badgeMap = {
+        artists: 'badge_artist',
+        albums: 'badge_album',
+        songs: 'badge_song',
+        playlists: 'badge_playlist',
+        music_video: 'badge_video',
+        'music-videos': 'badge_video',
+        'uploaded-videos': 'badge_video',
+        stations: 'badge_station',
+        curators: 'badge_curator',
+        'apple-curators': 'badge_curator',
+        'record-labels': 'badge_record_label',
+        record_label: 'badge_record_label',
+        'record-label': 'badge_record_label',
+        'radio-shows': 'badge_radio_show',
+        activities: 'badge_activity',
+        'editorial-items': 'badge_editorial',
+        'music-movies': 'badge_movie',
+        'tv-episodes': 'badge_episode'
+      };
+      const badgeKey = badgeMap[item.type];
+      const badgeLabel = badgeKey
+        ? t(badgeKey)
+        : String(item.type || '').replace(/[-_]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) || t('badge_song');
 
       return `
         <div class="am-top-card animate-fade" data-type="${item.type}" data-id="${item.id}" data-idx="${i}">
@@ -3657,7 +3942,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="am-top-card-info">
             <h3 class="am-top-card-title">${escapeHTML(attr.name || '')}</h3>
             <p class="am-top-card-subtitle">${escapeHTML(attr.artistName || (isArtist ? t('badge_artist') : ''))}</p>
-            <span class="am-top-card-badge">${t(badgeKey)}</span>
+            <span class="am-top-card-badge">${escapeHTML(badgeLabel)}</span>
           </div>
         </div>
       `;
@@ -3676,8 +3961,14 @@ document.addEventListener('DOMContentLoaded', () => {
           showArtistView(id, title);
         } else if (type === 'playlists') {
           showRemotePlaylistView(id, title);
-        } else if (type === 'music_video' || type === 'music-videos') {
+        } else if (type === 'music_video' || type === 'music-videos' || type === 'uploaded-videos') {
           playMusicVideo(id, title);
+        } else if (type === 'record-labels' || type === 'record_label' || type === 'record-label') {
+          showRecordLabelView(id, title);
+        } else if (type === 'curators' || type === 'apple-curators' || type === 'activities') {
+          showCuratorView(id, title);
+        } else if (type === 'stations' || type === 'radio-shows') {
+          showToast('Live radio stations are not supported yet.', 'info');
         }
       };
     });
@@ -3763,6 +4054,13 @@ document.addEventListener('DOMContentLoaded', () => {
           artistName: attr.artistName,
           albumName: attr.albumName
         });
+
+        recordSearchPlay({
+          id: song.id,
+          title: attr.name,
+          artist: attr.artistName,
+          artistId
+        }, attr.name || '');
 
         showSongView(song.id, attr.name);
 
@@ -4109,7 +4407,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // 1. Primary: Apple Music Catalog Compound AMP Request (matches live music.apple.com album page)
       try {
-        const langCode = getCurrentLang() === 'ru' ? 'ru' : 'en-GB';
+        const langCode = isArabicLocaleActive() ? 'ar' : (getCurrentLang() === 'ru' ? 'ru' : 'en-GB');
         const catalogAlbumUrl = `${API_BASE}/v1/catalog/kz/albums/${encodeURIComponent(albumId)}?art[url]=c,f&format[resources]=map&include=artists,tracks,record-labels,music-videos&views=other-versions,related-albums,appears-on,related-videos,more-by-artist&extend=artistUrl,audioTraits,editorialArtwork,editorialNotes,editorialVideo,keyColor,plainEditorialNotes,composerName&l=${langCode}&platform=web`;
         const catRes = await fetch(catalogAlbumUrl);
         if (catRes.ok) {
@@ -4133,7 +4431,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // 2. Secondary: Standard /album proxy endpoint
       if (!data) {
         try {
-          const albumApiUrl = `${API_BASE}/album?album=${albumId}&l=en-US&include=artists,tracks,record-labels,music-videos&views=appears-on,other-versions,related-albums,related-videos&extend=artistUrl,audioTraits,editorialArtwork,editorialNotes,editorialVideo,composerName`;
+          const albumApiUrl = `${API_BASE}/album?album=${albumId}&l=${getCurrentLang()}&include=artists,tracks,record-labels,music-videos&views=appears-on,other-versions,related-albums,related-videos&extend=artistUrl,audioTraits,editorialArtwork,editorialNotes,editorialVideo,composerName`;
           const res = await fetch(albumApiUrl);
           if (res.ok) {
             data = await res.json();
@@ -4254,7 +4552,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // Animated artwork check (editorialVideo first, then /animatedart fallback)
       const edVid = attr.editorialVideo || {};
-      let videoUrl = edVid.motionSquareVideo1x1?.video || edVid.motionDetailSquare?.video || null;
+      let videoUrl = edVid.motionDetailTall?.video || edVid.motionSquareVideo1x1?.video || edVid.motionDetailSquare?.video || null;
       if (!videoUrl) {
         try {
           const animRes = await fetch(`${API_BASE}/animatedart?album=${albumId}&l=${getCurrentLang()}`);
@@ -4296,10 +4594,23 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       // Render 1:1 Apple Music Album Header (238x238 art, 26px title + E, 26px artist links, 12px meta, 3-line editorial note + MORE, 36px glass Shuffle + 130x36 white Play + 36px glass +)
-      albumHeader.className = 'am-album-header am-album-header-am';
+      albumHeader.className = `am-album-header am-album-header-am${videoUrl ? ' am-album-has-animated-hero' : ''}`;
       albumHeader.innerHTML = `
+        <div class="am-album-mobile-nav-bar">
+          <button type="button" class="am-album-mob-nav-btn back-btn" id="album-mob-back-btn" title="Back" aria-label="Back">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          </button>
+          <div class="am-album-mob-nav-right">
+            <button type="button" class="am-album-mob-nav-btn share-btn" id="album-mob-share-btn" title="Share" aria-label="Share">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
+            </button>
+            <button type="button" class="am-album-mob-nav-btn more-btn" id="album-mob-more-btn" title="More" aria-label="More">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="5" cy="12" r="2"/></svg>
+            </button>
+          </div>
+        </div>
         <div class="am-album-art-container am-album-art-am">
-          ${videoUrl ? `<video src="${cleanMediaUrl(videoUrl)}" autoplay loop muted playsinline poster="${cleanArtworkUrl(artUrl, 600, 600)}" class="am-album-cover"></video>` : `<img src="${cleanArtworkUrl(artUrl, 600, 600)}" referrerpolicy="no-referrer" class="am-album-cover" onerror="this.src='favicon.svg'">`}
+          ${videoUrl ? `<video src="${cleanMediaUrl(videoUrl)}" crossorigin="anonymous" autoplay loop muted playsinline poster="${cleanArtworkUrl(artUrl, 900, 900)}" class="am-album-cover am-album-animated-video"></video>` : `<img src="${cleanArtworkUrl(artUrl, 600, 600)}" referrerpolicy="no-referrer" class="am-album-cover" onerror="this.src='favicon.svg'">`}
         </div>
         <div class="am-album-details am-album-details-am">
           <div class="am-album-headings-am">
@@ -4327,6 +4638,9 @@ document.addEventListener('DOMContentLoaded', () => {
             <button type="button" class="am-album-glass-circle-btn ${inLib ? 'is-in-lib' : ''}" id="album-add-lib-btn" title="${inLib ? t('ctx_in_library') : t('ctx_add_library')}" aria-label="${inLib ? t('ctx_in_library') : t('ctx_add_library')}">
               <span id="album-lib-icon">${inLib ? '✓' : amAddSvg}</span>
             </button>
+            <button type="button" class="am-album-glass-circle-btn ${isPinned(albumId, 'album') ? 'is-pinned' : ''}" id="album-pin-btn" title="${isPinned(albumId, 'album') ? (t('ctx_unpin') || 'Unpin') : (t('ctx_pin') || 'Pin')}" aria-label="${t('ctx_pin') || 'Pin'}">
+              ${PIN_ICON_SVG}
+            </button>
           </div>
         </div>
       `;
@@ -4340,6 +4654,64 @@ document.addEventListener('DOMContentLoaded', () => {
           if (aId || aName) showArtistView(aId, aName);
         };
       });
+
+      // Dispose any previous album animated hero progressive blur instance
+      if (typeof window.__waveAlbumBlurCleanup === 'function') {
+        try { window.__waveAlbumBlurCleanup(); } catch {}
+        window.__waveAlbumBlurCleanup = null;
+      }
+
+      // Wire animated cover art HLS stream + WebGL2 ProgressiveBlur on mobile fullscreen hero
+      if (videoUrl) {
+        const albumVideoEl = albumHeader.querySelector('.am-album-animated-video');
+        if (albumVideoEl) {
+          playHlsStream(albumVideoEl, cleanMediaUrl(videoUrl), { autoplay: true, isMuted: true, loop: true });
+          const albumPosterUrl = cleanArtworkUrl(artUrl, 900, 900);
+          window.__waveAlbumBlurCleanup = mountHeroVideoProgressiveBlur(albumHeader, albumVideoEl, albumPosterUrl);
+        }
+      }
+
+      // Wire Mobile Album Navigation Buttons (Back, Share, More)
+      const albumMobBackBtn = albumHeader.querySelector('#album-mob-back-btn');
+      if (albumMobBackBtn) {
+        albumMobBackBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (window.history.length > 1) {
+            window.history.back();
+          } else {
+            switchPage('listen');
+          }
+        };
+      }
+
+      const albumMobShareBtn = albumHeader.querySelector('#album-mob-share-btn');
+      if (albumMobShareBtn) {
+        albumMobShareBtn.onclick = (e) => {
+          e.stopPropagation();
+          shareEntity({
+            title: `${albumDisplayName} - ${artistName}`,
+            text: `Listen to "${albumDisplayName}" by ${artistName} on LyricsFlow`,
+            url: `/album/${toSlug(albumDisplayName)}/${encodeURIComponent(albumId)}`
+          });
+        };
+      }
+
+      const albumMobMoreBtn = albumHeader.querySelector('#album-mob-more-btn');
+      if (albumMobMoreBtn) {
+        albumMobMoreBtn.onclick = (e) => {
+          e.stopPropagation();
+          const moreNotes = document.getElementById('album-editorial-more-btn');
+          if (moreNotes) {
+            moreNotes.click();
+          } else {
+            shareEntity({
+              title: `${albumDisplayName} - ${artistName}`,
+              text: `Listen to "${albumDisplayName}" by ${artistName} on LyricsFlow`,
+              url: `/album/${toSlug(albumDisplayName)}/${encodeURIComponent(albumId)}`
+            });
+          }
+        };
+      }
 
       // Wire Editorial Notes MORE modal (Apple Music 691px dark sheet)
       const moreNotesBtn = document.getElementById('album-editorial-more-btn');
@@ -4398,6 +4770,23 @@ document.addEventListener('DOMContentLoaded', () => {
             if (iconEl) iconEl.textContent = '✓';
             showToast({ message: t('ctx_added_to_lib') });
           }
+        };
+      }
+
+      const albumPinBtn = document.getElementById('album-pin-btn');
+      if (albumPinBtn) {
+        albumPinBtn.onclick = () => {
+          const nowPinned = togglePinItem({
+            id: albumId,
+            type: 'album',
+            name: attr.name || albumName,
+            artist: artistName,
+            albumId,
+            artUrl
+          });
+          albumPinBtn.classList.toggle('is-pinned', nowPinned);
+          albumPinBtn.title = nowPinned ? (t('ctx_unpin') || 'Unpin') : (t('ctx_pin') || 'Pin');
+          showToast({ message: nowPinned ? (t('ctx_pinned') || 'Pinned') : (t('ctx_unpinned') || 'Unpinned') });
         };
       }
 
@@ -4623,13 +5012,15 @@ document.addEventListener('DOMContentLoaded', () => {
           <div>${tracks.length} ${escapeHTML(songWord)}, ${escapeHTML(formatAlbumTotalDuration(totalMs))}</div>
           ${copyrightText ? `<div>${escapeHTML(copyrightText)}</div>` : ''}
         </div>
-        ${recordLabelName && recordLabelId ? `
+        ${recordLabelName ? `
           <div class="am-tracklist-footer-label-section">
             <h2 class="am-tracklist-footer-label-heading">${t('label_record_label') || 'RECORD LABEL'}</h2>
+            ${recordLabelId ? `
             <a href="javascript:void(0)" id="album-record-label-link" data-id="${escapeHTML(String(recordLabelId))}" class="am-tracklist-footer-label-link">
               <span>${escapeHTML(recordLabelName)}</span>
               <span class="am-svg-icon am-tracklist-footer-chevron" style="--svg-url: url('/svg/chevron-thin.svg')" aria-hidden="true"></span>
             </a>
+            ` : `<span class="am-tracklist-footer-label-link" style="cursor:default;pointer-events:none;">${escapeHTML(recordLabelName)}</span>`}
           </div>
         ` : ''}
       `;
@@ -4774,7 +5165,7 @@ document.addEventListener('DOMContentLoaded', () => {
       let otherAlbums = [];
       if (artistId && /^\d+$/.test(String(artistId))) {
         try {
-          const res = await fetch(`${API_BASE}/artist/albums?artist=${artistId}&limit=25&l=${getCurrentLang()}`);
+          const res = await fetch(`${API_BASE}/artist/albums?artist=${artistId}&limit=100&l=${getCurrentLang()}`);
           if (res.ok) {
             const data = await res.json();
             otherAlbums = data.data || [];
@@ -4890,7 +5281,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // 1. Fetch using Apple Music Catalog API compound endpoint
       if (resolvedArtistId && /^\d+$/.test(String(resolvedArtistId))) {
-        const langCode = getCurrentLang() === 'ru' ? 'ru' : 'en-GB';
+        const langCode = isArabicLocaleActive() ? 'ar' : (getCurrentLang() === 'ru' ? 'ru' : 'en-GB');
         const catalogUrl = `${API_BASE}/v1/catalog/kz/artists/${resolvedArtistId}?art[url]=c,f&extend=artistBio,bornOrFormed,origin,editorialArtwork,editorialVideo,extendedAssetUrls,hasBiographyContent,hero,keyColor,plainEditorialNotes,seoDescription,seoTitle&extend[canvas-shelves-header]=badge&extend[concerts]=tickets&filter[canvas-shelves-collection.contents.type]=albums,apple-curators,artists,concerts,music-movies,music-videos,playlists,songs,stations,uploaded-videos,venues&format[resources]=map&include=canvas,default-playable-content&include[canvas-shelves-collection]=contents&include[canvas-shelves-group]=children&include[concerts]=artists,venues&include[songs]=albums&l=${langCode}&limit[canvas-shelves-collection:contents]=12&limit[canvas-shelves-collection:contents{displayStyle}]=artist-featured-track-lockup:24&omit[resource]=autos&platform=web&relate[canvas-shelves-collection]=see-all`;
 
         try {
@@ -4926,7 +5317,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // Secondary fallback to standard artist endpoint if still needed
         if (!attr.name || (songs.length === 0 && albums.length === 0)) {
           try {
-            const artistApiUrl = `${API_BASE}/artist?id=${resolvedArtistId}&storefront=us&l=en-US&include=albums,music-videos,playlists,station&views=top-songs,full-albums,singles-eps,featured-playlists,latest-release,appears-on-albums,similar-artists&extend=editorialArtwork,editorialVideo,editorialNotes`;
+            const artistApiUrl = `${API_BASE}/artist?id=${resolvedArtistId}&storefront=us&l=${getCurrentLang()}&include=albums,music-videos,playlists,station&views=top-songs,full-albums,singles-eps,featured-playlists,latest-release,appears-on-albums,similar-artists&extend=editorialArtwork,editorialVideo,editorialNotes`;
             const res = await fetch(artistApiUrl);
             if (res.ok) {
               const data = await res.json();
@@ -4970,7 +5361,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // Supplementary Discography fetch to guarantee all albums are retrieved (up to 100)
       if (resolvedArtistId && /^\d+$/.test(String(resolvedArtistId))) {
         try {
-          const dRes = await fetch(`${API_BASE}/artist/albums?artist=${resolvedArtistId}&limit=100&l=en-US`);
+          const dRes = await fetch(`${API_BASE}/artist/albums?artist=${resolvedArtistId}&limit=100&l=${getCurrentLang()}`);
           if (dRes.ok) {
             const dData = await dRes.json();
             const fetchedAlbs = dData?.data || dData?.results?.albums?.data || [];
@@ -5024,8 +5415,12 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const artistPhoto = rawArtistPhoto ? cleanArtworkUrl(rawArtistPhoto, 1200, 1200) : '';
 
-      // Dominant / Accent Color
-      const rawHexColor = attr.keyColor || attr.artwork?.bgColor || '1b1917';
+      // Dominant / Accent Color (avoid near-white/gray Apple Music bgColor fallbacks)
+      const videoBg = heroVideoObj?.previewFrame?.bgColor || '';
+      const editorialBg = attr.editorialArtwork?.centeredFullScreenBackgroundImage?.bgColor || attr.editorialArtwork?.bannerUber?.bgColor || '';
+      const candidateHex = (videoBg || attr.keyColor || editorialBg || attr.artwork?.bgColor || '').replace(/^#/, '');
+      const isNearWhiteOrGray = !candidateHex || /^(f[0-9a-f]f[0-9a-f]f[0-9a-f]|e[0-9a-f]e[0-9a-f]e[0-9a-f])$/i.test(candidateHex);
+      const rawHexColor = isNearWhiteOrGray ? '1b1917' : candidateHex;
       const tintColor = rawHexColor.startsWith('#') ? rawHexColor : `#${rawHexColor}`;
 
       // Resolve releases into Albums vs Singles/EPs
@@ -5368,7 +5763,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const amInfoSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 39 75" fill="currentColor" aria-hidden="true"><path d="M0 70.752c0 1.954 1.709 3.516 3.809 3.516h30.713c2.148 0 3.808-1.562 3.808-3.516 0-1.904-1.66-3.418-3.808-3.418H24.317V30.616c0-2.198-1.661-3.955-3.76-3.955H4.981c-2.198 0-3.858 1.513-3.858 3.369 0 2.002 1.66 3.564 3.858 3.564h11.181v33.74H3.809c-2.1 0-3.809 1.514-3.809 3.418m18.555-57.519a6.565 6.565 0 0 0 6.592-6.592c0-3.662-2.93-6.641-6.592-6.641a6.65 6.65 0 0 0-6.641 6.641c0 3.662 2.979 6.592 6.641 6.592"/></svg>`;
       const amPlaySvg = `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="m4.4 15.14 10.386-6.096c.842-.459.794-1.64 0-2.097L4.401.85c-.87-.53-2-.12-2 .82v12.625c0 .966 1.06 1.4 2 .844z"/></svg>`;
-      const amStarSvg = `<svg width="20" height="20" viewBox="0 0 60 60" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true"><path d="M18.907 45.857c.665.518 1.508.34 2.513-.39l8.575-6.305 8.592 6.305c1.005.73 1.831.908 2.512.39.665-.503.81-1.33.405-2.513L38.116 33.26l8.657-6.225c1.005-.713 1.41-1.459 1.15-2.27-.259-.777-1.02-1.166-2.269-1.15l-10.618.065-3.225-10.132c-.39-1.2-.973-1.799-1.816-1.799-.827 0-1.41.6-1.8 1.8L24.97 23.68l-10.618-.064c-1.248-.016-2.01.373-2.27 1.15-.275.811.146 1.557 1.152 2.27l8.656 6.225-3.388 10.083c-.405 1.183-.26 2.01.405 2.513Zm2.334-3.21c-.032-.033-.016-.049 0-.146l3.226-9.272c.227-.633.098-1.135-.438-1.524l-8.137-5.867c-.081-.065-.114-.098-.098-.13.017-.032.049-.049.146-.049l9.903.097c.68.017 1.118-.308 1.329-.956l2.933-9.369c.032-.097.065-.13.097-.13s.065.033.097.13l2.934 9.37c.21.647.648.972 1.329.955l9.903-.097c.097 0 .13.017.145.049.017.032-.016.065-.097.13l-8.136 5.867c-.535.39-.665.891-.438 1.524l3.225 9.272c.017.097.033.113 0 .146-.032.032-.065.016-.146-.049l-7.958-5.916c-.518-.389-1.086-.389-1.604 0l-7.959 5.916c-.08.065-.113.081-.146.049Z"/></svg>`;
+      const amStarSvg = `<svg width="20" height="20" viewBox="11 11 38 36" xmlns="http://www.w3.org/2000/svg" fill="currentColor" aria-hidden="true"><path d="M18.907 45.857c.665.518 1.508.34 2.513-.39l8.575-6.305 8.592 6.305c1.005.73 1.831.908 2.512.39.665-.503.81-1.33.405-2.513L38.116 33.26l8.657-6.225c1.005-.713 1.41-1.459 1.15-2.27-.259-.777-1.02-1.166-2.269-1.15l-10.618.065-3.225-10.132c-.39-1.2-.973-1.799-1.816-1.799-.827 0-1.41.6-1.8 1.8L24.97 23.68l-10.618-.064c-1.248-.016-2.01.373-2.27 1.15-.275.811.146 1.557 1.152 2.27l8.656 6.225-3.388 10.083c-.405 1.183-.26 2.01.405 2.513Zm2.334-3.21c-.032-.033-.016-.049 0-.146l3.226-9.272c.227-.633.098-1.135-.438-1.524l-8.137-5.867c-.081-.065-.114-.098-.098-.13.017-.032.049-.049.146-.049l9.903.097c.68.017 1.118-.308 1.329-.956l2.933-9.369c.032-.097.065-.13.097-.13s.065.033.097.13l2.934 9.37c.21.647.648.972 1.329.955l9.903-.097c.097 0 .13.017.145.049.017.032-.016.065-.097.13l-8.136 5.867c-.535.39-.665.891-.438 1.524l3.225 9.272c.017.097.033.113 0 .146-.032.032-.065.016-.146-.049l-7.958-5.916c-.518-.389-1.086-.389-1.604 0l-7.959 5.916c-.08.065-.113.081-.146.049Z"/></svg>`;
       const amTicketSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="12" viewBox="0 0 118 103" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M106.852 36.357c7.276 0 11.036 3.76 11.036 10.89v13.378a8.836 8.836 0 0 0-8.838 8.838c0 4.931 3.955 8.935 8.838 8.935v13.38c0 7.128-3.76 10.888-11.036 10.888H20.134c-7.275 0-11.084-3.76-11.084-10.889V78.398c4.883 0 8.887-4.004 8.887-8.935 0-4.834-4.004-8.838-8.887-8.838V47.246c0-7.129 3.809-10.889 11.084-10.889zm-13.04 46.974h-5.664v16.455h5.664zM69.025 45.414l-22.458 4.709c-1.67.407-2.649 1.337-2.649 2.849l.116 26.628c0 .988-.404 1.453-1.21 1.628l-3.627.755c-4.722.93-7.14 3.489-7.14 7.268 0 3.837 2.936 6.512 6.967 6.512 3.455 0 8.925-2.675 8.925-9.71V64.076c0-.988.115-1.046.98-1.22l19.002-4.012c.98-.175 1.267-.058 1.267.698l.115 14.825c0 .93-.46 1.57-1.44 1.744l-3.455.756c-4.78 1.105-7.255 3.43-7.255 7.21 0 3.72 2.994 6.453 7.083 6.453 3.455 0 8.81-2.5 8.81-9.535v-32.79c0-2.5-1.21-3.315-4.03-2.791m24.787 15.895h-5.664v16.504h5.664zm0-21.972h-5.664v16.455h5.664zM106.528 8.57l2.965 12.846c.33 1.427-.34 2.434-1.814 2.774l-1.094.253a6.77 6.77 0 0 0-5.228 5.915H14.344c-7.275 0-11.084 3.76-11.084 10.889v4.065L.433 33.065c-1.604-6.947 1.262-11.467 8.35-13.103L93.28.454c7.09-1.637 11.645 1.17 13.25 8.116"/></svg>`;
       const amChevronSvg = `<svg class="am-header-chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true"><path d="M19.817 61.863c1.48 0 2.672-.515 3.702-1.546l24.243-23.63c1.352-1.385 1.996-2.737 2.028-4.443 0-1.674-.644-3.09-2.028-4.443L23.519 4.138c-1.03-.998-2.253-1.513-3.702-1.513-2.994 0-5.409 2.382-5.409 5.344 0 1.481.612 2.833 1.739 3.96l20.99 20.347-20.99 20.283c-1.127 1.126-1.739 2.478-1.739 3.96 0 2.93 2.415 5.344 5.409 5.344"/></svg>`;
       const amMorePillMarkup = `
@@ -5413,6 +5808,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   <button class="am-artist-icon-round-btn" id="artist-open-info-btn" title="${t('artist_about_title')}" aria-label="${t('artist_about_title')}">${amInfoSvg}</button>
                   <button class="am-artist-hero-play-btn" id="artist-play-top-btn" title="${t('artist_play_top')}" aria-label="${t('ctx_play')}">${amPlaySvg}</button>
                   <button class="am-artist-icon-round-btn ${inLib ? 'favorited' : ''}" id="artist-add-lib-btn" title="${inLib ? t('ctx_in_library') : t('ctx_favorite')}" aria-label="${t('ctx_favorite')}">${amStarSvg}</button>
+                  <button class="am-artist-icon-round-btn ${isPinned(resolvedArtistId || displayName, 'artist') ? 'is-pinned' : ''}" id="artist-pin-btn" title="${isPinned(resolvedArtistId || displayName, 'artist') ? (t('ctx_unpin') || 'Unpin') : (t('ctx_pin') || 'Pin')}" aria-label="${t('ctx_pin') || 'Pin'}">${PIN_ICON_SVG}</button>
                 </div>
               </div>
             </div>
@@ -5434,6 +5830,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   <button class="am-artist-icon-round-btn" id="artist-open-info-btn-desktop" title="${t('artist_about_title')}" aria-label="${t('artist_about_title')}">${amInfoSvg}</button>
                   <button class="am-artist-hero-play-btn" id="artist-play-top-btn-desktop" title="${t('artist_play_top')}" aria-label="${t('ctx_play')}">${amPlaySvg}</button>
                   <button class="am-artist-icon-round-btn ${inLib ? 'favorited' : ''}" id="artist-add-lib-btn-desktop" title="${inLib ? t('ctx_in_library') : t('ctx_favorite')}" aria-label="${t('ctx_favorite')}">${amStarSvg}</button>
+                  <button class="am-artist-icon-round-btn ${isPinned(resolvedArtistId || displayName, 'artist') ? 'is-pinned' : ''}" id="artist-pin-btn-desktop" title="${isPinned(resolvedArtistId || displayName, 'artist') ? (t('ctx_unpin') || 'Unpin') : (t('ctx_pin') || 'Pin')}" aria-label="${t('ctx_pin') || 'Pin'}">${PIN_ICON_SVG}</button>
                 </div>
               </div>
             </div>
@@ -5449,11 +5846,13 @@ document.addEventListener('DOMContentLoaded', () => {
               <img src="${cleanArtworkUrl(artistPhoto, 1200, 1400)}" class="am-artist-mobile-portrait-img" onerror="this.src='favicon.svg'" alt="${safeTitleEsc}">
               <div class="am-artist-mobile-portrait-gradient"></div>
               <div class="am-artist-mobile-portrait-identity">
+                ${hasConcerts ? `<div class="am-artist-hero-badge">${amTicketSvg}<span>${t('artist_upcoming_concerts')}</span></div>` : ''}
                 ${identityHTML}
                 <div class="am-artist-hero-actions">
                   <button class="am-artist-icon-round-btn" id="artist-open-info-btn" title="${t('artist_about_title')}" aria-label="${t('artist_about_title')}">${amInfoSvg}</button>
                   <button class="am-artist-hero-play-btn" id="artist-play-top-btn" title="${t('artist_play_top')}" aria-label="${t('ctx_play')}">${amPlaySvg}</button>
                   <button class="am-artist-icon-round-btn ${inLib ? 'favorited' : ''}" id="artist-add-lib-btn" title="${inLib ? t('ctx_in_library') : t('ctx_favorite')}" aria-label="${t('ctx_favorite')}">${amStarSvg}</button>
+                  <button class="am-artist-icon-round-btn ${isPinned(resolvedArtistId || displayName, 'artist') ? 'is-pinned' : ''}" id="artist-pin-btn" title="${isPinned(resolvedArtistId || displayName, 'artist') ? (t('ctx_unpin') || 'Unpin') : (t('ctx_pin') || 'Pin')}" aria-label="${t('ctx_pin') || 'Pin'}">${PIN_ICON_SVG}</button>
                 </div>
               </div>
             </div>
@@ -5499,38 +5898,313 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
       `;
 
-      // Dynamic Concert Cards HTML
-      const concertsCardsHTML = rawConcertsList.map(cnc => {
-        const cAttr = cnc.attributes || cnc;
-        const venue = cAttr.venueName || cAttr.city || cAttr.location || '';
+      // Dynamic Concert Cards HTML (Apple Music compact calendar-tile rows + full Concert Detail View)
+      const uiLocale = document.documentElement.lang || navigator.language || 'en-US';
+      const concertTicketSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>`;
+      const concertExternalSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 15L15 9"/><path d="M10 9h5v5"/></svg>`;
+      const concertPlaySvg = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.5 5.25L18.5 12L7.5 18.75V5.25Z"/></svg>`;
+      const concertCalAddSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="M15 15h4"/><path d="M17 13v4"/></svg>`;
+      const concertMapPinSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="2.5"/><path d="M12 11v6.5"/><ellipse cx="12" cy="18.5" rx="5.5" ry="2"/></svg>`;
+      const concertBackSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>`;
+
+      const parseConcertData = (cnc, idx, resourcesMap = rawResources) => {
+        const cAttr = cnc?.attributes || cnc || {};
+        const venueRef = cnc?.relationships?.venues?.data?.[0];
+        const venueObj = venueRef ? (resourcesMap?.venues?.[venueRef.id] || venueRef) : null;
+        const vAttr = venueObj?.attributes || venueObj || {};
+
+        const venueName = vAttr.name || cAttr.venueName || cAttr.venue?.name || '';
+        const addrObj = (vAttr.address && typeof vAttr.address === 'object') ? vAttr.address : {};
+        const cityName = vAttr.city || addrObj.city || addrObj.locality || vAttr.locality || cAttr.city || cAttr.location || '';
+        const stateOrRegion = vAttr.state || addrObj.administrativeArea || addrObj.state || '';
+        const countryName = vAttr.country || addrObj.country || '';
+        const streetLine = typeof vAttr.address === 'string'
+          ? vAttr.address
+          : [addrObj.streetAddress || addrObj.street || vAttr.streetAddress || '', cityName, stateOrRegion, countryName].filter(Boolean).join(', ');
+        const fullAddress = vAttr.fullAddress || streetLine || [cityName, stateOrRegion, countryName].filter(Boolean).join(', ');
+
         const name = cAttr.name || cAttr.title || `${displayName} Live`;
-        const dateStr = cAttr.start || cAttr.date || '';
-        let monthStr = 'LIVE';
+        const dateStr = cAttr.startDateTime || cAttr.localStartDateTime || cAttr.start || cAttr.startDate || cAttr.date || '';
+        let hasValidDate = false;
+        let dateObj = null;
+        let monthStr = '';
         let dayStr = '';
+        let shortDateLine = '';
+        let fullDateLine = '';
+        let timeLine = '';
+
         if (dateStr) {
           try {
             const d = new Date(dateStr);
-            monthStr = d.toLocaleDateString('en-US', { month: 'short' }).toUpperCase();
-            dayStr = d.getDate();
+            if (!Number.isNaN(d.getTime())) {
+              hasValidDate = true;
+              dateObj = d;
+              monthStr = d.toLocaleDateString('en-US', { month: 'short' });
+              dayStr = String(d.getDate());
+              const shortWd = d.toLocaleDateString(uiLocale, { weekday: 'short' });
+              const shortMo = d.toLocaleDateString(uiLocale, { month: 'short' });
+              const longWd = d.toLocaleDateString(uiLocale, { weekday: 'long' });
+              const longDate = d.toLocaleDateString(uiLocale, { month: 'long', day: 'numeric', year: 'numeric' });
+              const hasTime = typeof dateStr === 'string' && dateStr.includes('T');
+              const compactTime = hasTime ? d.toLocaleTimeString(uiLocale, { hour: 'numeric', minute: d.getMinutes() ? '2-digit' : undefined }) : '';
+              timeLine = hasTime ? d.toLocaleTimeString(uiLocale, { hour: 'numeric', minute: '2-digit' }) : '';
+              shortDateLine = [`${shortWd}, ${shortMo} ${dayStr}`, compactTime].filter(Boolean).join(' · ');
+              fullDateLine = `${longDate} · ${longWd}`;
+            }
           } catch (_) { }
         }
-        const concertUrl = cAttr.url || cAttr.ticketUrl || cAttr.eventUrl || (cAttr.externalUrls?.ticketmaster) || (cAttr.externalUrls?.bandsintown) || '';
-        return `
-          <div class="am-standard-media-card am-concert-card animate-fade" data-url="${escapeHTML(concertUrl)}" style="min-width: 220px; max-width: 260px; padding: 16px; border-radius: 14px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); cursor: pointer; transition: transform 0.2s ease, background 0.2s ease;">
-            <div style="display: flex; gap: 14px; align-items: center; margin-bottom: 10px;">
-              <div style="width: 48px; height: 48px; border-radius: 10px; background: rgba(250,88,106,0.15); color: #fa586a; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 800; line-height: 1.1;">
-                <span style="font-size: 0.65rem;">${escapeHTML(monthStr)}</span>
-                <span style="font-size: 1.15rem;">${escapeHTML(String(dayStr))}</span>
-              </div>
-              <div style="flex: 1; min-width: 0;">
-                <div style="font-size: 0.92rem; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHTML(venue || displayName)}</div>
-                <div style="font-size: 0.78rem; color: rgba(255,255,255,0.6);">${escapeHTML(cAttr.city || 'Tour Date')}</div>
-              </div>
-            </div>
-            <div style="font-size: 0.82rem; color: rgba(255,255,255,0.8); line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;">${escapeHTML(name)}</div>
+
+        const ticketItem = Array.isArray(cAttr.tickets) ? cAttr.tickets.find(tk => tk?.url) : null;
+        const concertUrl = ticketItem?.url || cAttr.url || cAttr.ticketUrl || cAttr.eventUrl || cAttr.externalUrls?.ticketmaster || cAttr.externalUrls?.bandsintown || '';
+        let attribution = cAttr.attribution || ticketItem?.provider || '';
+        if (!attribution) {
+          if (concertUrl.toLowerCase().includes('ticketmaster')) attribution = 'Ticketmaster';
+          else if (concertUrl.toLowerCase().includes('seatgeek')) attribution = 'SeatGeek';
+          else attribution = 'Bandsintown';
+        }
+
+        const headline = cityName || venueName || name;
+        const subParts = [];
+        if (venueName && venueName !== headline) subParts.push(venueName);
+        else if (name && name !== headline) subParts.push(name);
+        if (shortDateLine) subParts.push(shortDateLine);
+        const subline = subParts.join(' · ') || (t('artist_tour_date') || 'Tour Date');
+
+        return {
+          idx,
+          id: cnc?.id || '',
+          name,
+          displayName,
+          artistPhoto,
+          venueName: venueName || name,
+          cityName,
+          fullAddress,
+          lat: vAttr.latitude ?? vAttr.coordinates?.latitude ?? null,
+          lng: vAttr.longitude ?? vAttr.coordinates?.longitude ?? null,
+          dateStr,
+          dateObj,
+          hasValidDate,
+          monthStr,
+          dayStr,
+          shortDateLine,
+          fullDateLine,
+          timeLine,
+          concertUrl,
+          attribution,
+          headline,
+          subline
+        };
+      };
+
+      const renderConcertRowHTML = (c, extraClass = '') => `
+        <div class="am-standard-media-card am-concert-card animate-fade ${extraClass}" role="button" tabindex="0" data-concert-index="${c.idx}" data-url="${escapeHTML(c.concertUrl)}">
+          <div class="am-concert-cal-tile ${c.hasValidDate ? '' : 'is-live'}">
+            ${c.hasValidDate ? `
+              <span class="am-concert-cal-month">${escapeHTML(c.monthStr)}</span>
+              <span class="am-concert-cal-day">${escapeHTML(c.dayStr)}</span>
+            ` : `
+              <span class="am-concert-cal-icon">${concertTicketSvg}</span>
+              <span class="am-concert-cal-live">LIVE</span>
+            `}
           </div>
-        `;
-      }).join('');
+          <div class="am-concert-row-info">
+            <div class="am-concert-row-title">${escapeHTML(c.headline)}</div>
+            <div class="am-concert-row-sub">${escapeHTML(c.subline)}</div>
+          </div>
+          <span class="am-concert-row-chevron" aria-hidden="true">${amChevronSvg}</span>
+        </div>
+      `;
+
+      const downloadConcertIcs = (c) => {
+        const start = c.dateObj || new Date();
+        const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+        const fmt = (d) => d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+        const escIcs = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+        const ics = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//LyricsFlow//Concerts//EN',
+          'BEGIN:VEVENT',
+          `UID:concert-${c.id || Date.now()}@lyricsflow`,
+          `DTSTAMP:${fmt(new Date())}`,
+          `DTSTART:${fmt(start)}`,
+          `DTEND:${fmt(end)}`,
+          `SUMMARY:${escIcs(`${c.displayName} - ${c.name}`)}`,
+          `LOCATION:${escIcs([c.venueName, c.fullAddress].filter(Boolean).join(', '))}`,
+          c.concertUrl ? `URL:${c.concertUrl}` : '',
+          'END:VEVENT',
+          'END:VCALENDAR'
+        ].filter(Boolean).join('\r\n');
+        const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${(c.name || c.displayName || 'concert').replace(/[^a-z0-9-_]+/gi, '_')}.ics`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      };
+
+      const openConcertDetailView = (selectedConcert, allConcerts) => {
+        const existing = document.getElementById('am-concert-detail-overlay');
+        if (existing) existing.remove();
+
+        const overlay = document.createElement('div');
+        overlay.id = 'am-concert-detail-overlay';
+        overlay.className = 'am-concert-detail-overlay';
+
+        const renderDetailMarkup = (c) => {
+          const otherConcerts = allConcerts.filter(item => item.idx !== c.idx);
+          const showSubtitle = c.name && c.name.toLowerCase() !== c.displayName.toLowerCase();
+          overlay.innerHTML = `
+            ${c.artistPhoto ? `<div class="am-concert-detail-backdrop" style="background-image: url('${escapeHTML(c.artistPhoto)}');"></div>` : ''}
+            <div class="am-concert-detail-scrim"></div>
+            <div class="am-concert-detail-inner">
+              <div class="am-concert-detail-topbar">
+                <button type="button" class="am-concert-back-btn" id="am-concert-back-btn" aria-label="Back">
+                  ${concertBackSvg}
+                  <span>${escapeHTML(c.displayName)}</span>
+                </button>
+              </div>
+
+              <div class="am-concert-detail-hero">
+                <div class="am-concert-avatar-wrap">
+                  ${c.artistPhoto
+                    ? `<img class="am-concert-avatar-img" src="${escapeHTML(c.artistPhoto)}" alt="${escapeHTML(c.displayName)}">`
+                    : `<div class="am-concert-avatar-fallback">${escapeHTML((c.displayName || '♪').slice(0, 1).toUpperCase())}</div>`
+                  }
+                  <div class="am-concert-cal-tile am-concert-avatar-badge ${c.hasValidDate ? '' : 'is-live'}">
+                    ${c.hasValidDate ? `
+                      <span class="am-concert-cal-month">${escapeHTML(c.monthStr)}</span>
+                      <span class="am-concert-cal-day">${escapeHTML(c.dayStr)}</span>
+                    ` : `
+                      <span class="am-concert-cal-icon">${concertTicketSvg}</span>
+                    `}
+                  </div>
+                </div>
+                <h2 class="am-concert-detail-artist">${escapeHTML(c.displayName)}</h2>
+                ${showSubtitle ? `<p class="am-concert-detail-subtitle">${escapeHTML(c.name)}</p>` : ''}
+              </div>
+
+              <div class="am-concert-detail-actions">
+                <button type="button" class="am-concert-pill-btn am-concert-tickets-btn" id="am-concert-tickets-btn">
+                  <span class="am-concert-pill-icon">${concertTicketSvg}</span>
+                  <span>Get Tickets</span>
+                  <span class="am-concert-pill-ext">${concertExternalSvg}</span>
+                </button>
+                <button type="button" class="am-concert-pill-btn am-concert-station-btn" id="am-concert-station-btn">
+                  <span class="am-concert-pill-icon">${concertPlaySvg}</span>
+                  <span>Artist Station</span>
+                </button>
+              </div>
+
+              <div class="am-concert-info-card">
+                <div class="am-concert-info-row">
+                  <div class="am-concert-info-text">
+                    <div class="am-concert-info-primary">${escapeHTML(c.fullDateLine || (t('artist_tour_date') || 'Upcoming Concert'))}</div>
+                    <div class="am-concert-info-secondary">${escapeHTML(c.timeLine || (c.hasValidDate ? 'Time TBA' : 'Date & Time TBA'))}</div>
+                  </div>
+                  <button type="button" class="am-concert-circle-btn" id="am-concert-cal-btn" title="Add to Calendar" aria-label="Add to Calendar">
+                    ${concertCalAddSvg}
+                  </button>
+                </div>
+                <div class="am-concert-info-divider"></div>
+                <div class="am-concert-info-row">
+                  <div class="am-concert-info-text">
+                    <div class="am-concert-info-primary">${escapeHTML(c.venueName || c.cityName || 'Venue TBA')}</div>
+                    <div class="am-concert-info-secondary">${escapeHTML(c.fullAddress || c.cityName || c.name)}</div>
+                  </div>
+                  <button type="button" class="am-concert-circle-btn" id="am-concert-map-btn" title="Open in Maps" aria-label="Open in Maps">
+                    ${concertMapPinSvg}
+                  </button>
+                </div>
+              </div>
+
+              <div class="am-concert-attribution">Powered by ${escapeHTML(c.attribution)}</div>
+
+              ${otherConcerts.length > 0 ? `
+                <div class="am-concert-more-section">
+                  <h3 class="am-search-section-title am-has-chevron"><span>More Upcoming Concerts</span>${amChevronSvg}</h3>
+                  <div class="am-concert-more-grid">
+                    ${otherConcerts.map(oc => renderConcertRowHTML(oc, 'is-compact-list')).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          `;
+
+          const closeOverlay = () => {
+            overlay.classList.remove('is-open');
+            document.removeEventListener('keydown', onKeyDown);
+            setTimeout(() => overlay.remove(), 220);
+          };
+          const onKeyDown = (ev) => {
+            if (ev.key === 'Escape') closeOverlay();
+          };
+          document.removeEventListener('keydown', onKeyDown);
+          document.addEventListener('keydown', onKeyDown);
+
+          overlay.querySelector('#am-concert-back-btn')?.addEventListener('click', closeOverlay);
+          overlay.querySelector('#am-concert-tickets-btn')?.addEventListener('click', () => {
+            if (c.concertUrl && c.concertUrl.startsWith('http')) {
+              window.open(c.concertUrl, '_blank', 'noopener,noreferrer');
+            } else {
+              const q = encodeURIComponent(`${c.displayName} ${c.venueName} ${c.cityName} tickets`.trim());
+              window.open(`https://www.google.com/search?q=${q}`, '_blank', 'noopener,noreferrer');
+            }
+          });
+          overlay.querySelector('#am-concert-station-btn')?.addEventListener('click', () => {
+            const playBtn = artistViewContent.querySelector('#am-artist-play-btn, .am-artist-play-btn, .am-artist-hero-play-btn');
+            if (playBtn) {
+              playBtn.click();
+            } else if (typeof playTrackFromCatalog === 'function' && songs?.[0]) {
+              playTrackFromCatalog(songs[0]);
+            }
+          });
+          overlay.querySelector('#am-concert-cal-btn')?.addEventListener('click', () => downloadConcertIcs(c));
+          overlay.querySelector('#am-concert-map-btn')?.addEventListener('click', () => {
+            const mapQuery = (c.lat != null && c.lng != null)
+              ? `${c.lat},${c.lng}`
+              : encodeURIComponent([c.venueName, c.fullAddress || c.cityName].filter(Boolean).join(', '));
+            window.open(`https://www.google.com/maps/search/?api=1&query=${mapQuery}`, '_blank', 'noopener,noreferrer');
+          });
+          overlay.querySelectorAll('.am-concert-card').forEach(row => {
+            row.addEventListener('click', () => {
+              const nextIdx = Number(row.dataset.concertIndex);
+              const nextConcert = allConcerts.find(item => item.idx === nextIdx);
+              if (nextConcert) openConcertDetailView(nextConcert, allConcerts);
+            });
+          });
+        };
+
+        renderDetailMarkup(selectedConcert);
+        const mountTarget = document.getElementById('artist-view-container') || document.body;
+        mountTarget.appendChild(overlay);
+        requestAnimationFrame(() => overlay.classList.add('is-open'));
+
+        // Hydrate full concert details from Apple Music catalog endpoint if concert ID is available
+        if (selectedConcert.id) {
+          const detailUrl = `${API_BASE}/v1/catalog/kz/concerts/${encodeURIComponent(selectedConcert.id)}?extend=tickets&include=artists,venues&format[resources]=map&l=${langCode}`;
+          fetch(detailUrl)
+            .then(res => (res.ok ? res.json() : null))
+            .then(json => {
+              if (!json || !document.body.contains(overlay)) return;
+              const hydratedResources = json.resources || {};
+              const hydratedConcert = hydratedResources.concerts?.[selectedConcert.id] || json.data?.[0];
+              if (!hydratedConcert) return;
+              const merged = parseConcertData(hydratedConcert, selectedConcert.idx, {
+                venues: { ...(rawResources.venues || {}), ...(hydratedResources.venues || {}) },
+                artists: { ...(rawResources.artists || {}), ...(hydratedResources.artists || {}) }
+              });
+              renderDetailMarkup({ ...selectedConcert, ...merged, artistPhoto: selectedConcert.artistPhoto });
+            })
+            .catch(() => { });
+        }
+      };
+
+      const parsedConcerts = rawConcertsList.map((cnc, idx) => parseConcertData(cnc, idx, rawResources));
+      const concertsCardsHTML = parsedConcerts.map(c => renderConcertRowHTML(c)).join('');
 
       // Full Layout Assembly
       artistViewContent.innerHTML = `
@@ -5906,7 +6580,11 @@ document.addEventListener('DOMContentLoaded', () => {
       if (mobShareBtn) {
         mobShareBtn.onclick = (e) => {
           e.stopPropagation();
-          shareEntity('artist', resolvedArtistId || displayName, displayName);
+          shareEntity({
+            title: displayName,
+            text: `Check out ${displayName} on LyricsFlow`,
+            url: `/artist/${toSlug(displayName)}/${encodeURIComponent(resolvedArtistId || displayName)}`
+          });
         };
       }
 
@@ -5939,6 +6617,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
       artistViewContent.querySelectorAll('#artist-add-lib-btn, #artist-add-lib-btn-desktop').forEach(btn => {
         btn.onclick = handleFavToggle;
+      });
+
+      artistViewContent.querySelectorAll('#artist-pin-btn, #artist-pin-btn-desktop').forEach(btn => {
+        btn.onclick = () => {
+          const aId = resolvedArtistId || displayName;
+          const nowPinned = togglePinItem({
+            id: aId,
+            type: 'artist',
+            name: displayName,
+            artist: genre || t('badge_artist') || 'Artist',
+            artistId: aId,
+            artUrl: artistPhoto
+          });
+          artistViewContent.querySelectorAll('#artist-pin-btn, #artist-pin-btn-desktop').forEach(b => {
+            b.classList.toggle('is-pinned', nowPinned);
+            b.title = nowPinned ? (t('ctx_unpin') || 'Unpin') : (t('ctx_pin') || 'Pin');
+          });
+          showToast({ message: nowPinned ? (t('ctx_pinned') || 'Pinned') : (t('ctx_unpinned') || 'Unpinned') });
+        };
       });
 
       // Wire Albums View All Chevron (Toggle Grid vs Horizontal Scroll)
@@ -6053,17 +6750,26 @@ document.addEventListener('DOMContentLoaded', () => {
         };
       });
 
-      // Upcoming Concerts card click (Open in new tab)
+      // Upcoming Concerts card click -> Open full in-app Concert Detail View
       artistViewContent.querySelectorAll('.am-concert-card').forEach(card => {
-        card.onclick = (e) => {
+        const triggerConcertView = (e) => {
           e.stopPropagation();
-          const url = card.dataset.url;
-          if (url && url.startsWith('http')) {
-            window.open(url, '_blank', 'noopener,noreferrer');
+          const idx = Number(card.dataset.concertIndex);
+          const selected = parsedConcerts[idx];
+          if (selected) {
+            openConcertDetailView(selected, parsedConcerts);
           } else {
-            const venue = card.querySelector('.am-media-card-title')?.textContent || '';
-            const query = encodeURIComponent(`${displayName} ${venue} concert tickets`);
-            window.open(`https://www.google.com/search?q=${query}`, '_blank', 'noopener,noreferrer');
+            const url = card.dataset.url;
+            if (url && url.startsWith('http')) {
+              window.open(url, '_blank', 'noopener,noreferrer');
+            }
+          }
+        };
+        card.onclick = triggerConcertView;
+        card.onkeydown = (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            triggerConcertView(e);
           }
         };
       });
@@ -6659,6 +7365,9 @@ document.addEventListener('DOMContentLoaded', () => {
               <button type="button" class="am-album-glass-circle-btn ${inLib ? 'is-in-lib' : ''}" id="playlist-add-lib-btn" title="${inLib ? t('ctx_in_library') : t('ctx_add_library')}" aria-label="${t('ctx_add_library')}">
                 <span id="playlist-lib-icon">${inLib ? '✓' : plAddSvg}</span>
               </button>
+              <button type="button" class="am-album-glass-circle-btn ${isPinned(playlistId, 'playlist') ? 'is-pinned' : ''}" id="playlist-pin-btn" title="${isPinned(playlistId, 'playlist') ? (t('ctx_unpin') || 'Unpin') : (t('ctx_pin') || 'Pin')}" aria-label="${t('ctx_pin') || 'Pin'}">
+                ${PIN_ICON_SVG}
+              </button>
             </div>
           </div>
         </div>
@@ -6757,6 +7466,22 @@ document.addEventListener('DOMContentLoaded', () => {
             if (iconEl) iconEl.textContent = '✓';
             showToast({ message: t('ctx_added_to_lib') });
           }
+        };
+      }
+
+      const plPinBtn = playlistViewContent.querySelector('#playlist-pin-btn');
+      if (plPinBtn) {
+        plPinBtn.onclick = () => {
+          const nowPinned = togglePinItem({
+            id: playlistId,
+            type: 'playlist',
+            name,
+            artist: curator,
+            artUrl
+          });
+          plPinBtn.classList.toggle('is-pinned', nowPinned);
+          plPinBtn.title = nowPinned ? (t('ctx_unpin') || 'Unpin') : (t('ctx_pin') || 'Pin');
+          showToast({ message: nowPinned ? (t('ctx_pinned') || 'Pinned') : (t('ctx_unpinned') || 'Unpinned') });
         };
       }
 
@@ -8164,6 +8889,11 @@ document.addEventListener('DOMContentLoaded', () => {
       { label: t('ctx_view_album') || 'View Entire Album', onSelect: () => handleCtxViewAlbum() },
       { label: t('ctx_view_artist') || 'View Artist', onSelect: () => handleCtxViewArtist() },
       { label: t('ctx_favorite') || 'Add to Favorites', onSelect: () => handleCtxFavorite() },
+      { label: isSuperFavorite(normalizedSong.trackId) ? 'Remove Super-Favorite (★)' : 'Super-Favorite (★)', onSelect: () => handleCtxSuperFavorite() },
+      { separator: true },
+      { label: t('ctx_suggest_less') || 'Suggest Less Like This', onSelect: () => handleCtxSuggestLess() },
+      { label: t('ctx_mute_track') || 'Mute Track', onSelect: () => handleCtxMuteTrack() },
+      { label: t('ctx_mute_artist') || 'Mute Artist', onSelect: () => handleCtxMuteArtist() },
       { separator: true },
       { label: t('ctx_copy_link') || 'Copy Link', onBeforeSelect: () => handleCtxCopyLink(true) },
       { label: t('ctx_copy_embed') || 'Copy Embed Code', onBeforeSelect: () => handleCtxCopyEmbed(true) },
@@ -8516,6 +9246,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const insertAt = Math.min((previewPlayer.currentIndex ?? -1) + 1, previewPlayer.queue.length);
       previewPlayer.queue.splice(insertAt, 0, item);
     }
+    recordQueueAdd(item, 'next');
     showToast({ message: t('ctx_added_play_next') || 'Playing next' });
   };
 
@@ -8537,7 +9268,49 @@ document.addEventListener('DOMContentLoaded', () => {
     if (previewPlayer?.queue) {
       previewPlayer.queue.push(item);
     }
+    recordQueueAdd(item, 'last');
     showToast({ message: t('ctx_added_play_last') || 'Playing last' });
+  };
+
+  const handleCtxSuperFavorite = () => {
+    if (!contextMenuTrack) return;
+    const tr = contextMenuTrack;
+    hideContextMenu();
+    const id = tr.trackId || tr.id;
+    const active = toggleSuperFavorite(id, {
+      title: tr.trackName || tr.name || '',
+      artist: tr.artistName || tr.artist || '',
+      artistId: tr.artistId || null
+    });
+    showToast({ message: active ? 'Marked as Super-Favorite (2.5x)' : 'Removed Super-Favorite' });
+  };
+
+  const handleCtxSuggestLess = () => {
+    if (!contextMenuTrack) return;
+    const tr = contextMenuTrack;
+    hideContextMenu();
+    const id = tr.trackId || tr.id;
+    markSuggestLess('tracks', id, `${tr.trackName || tr.name || 'Track'} — ${tr.artistName || tr.artist || ''}`);
+    showToast({ message: 'We will suggest less like this' });
+  };
+
+  const handleCtxMuteTrack = () => {
+    if (!contextMenuTrack) return;
+    const tr = contextMenuTrack;
+    hideContextMenu();
+    const id = tr.trackId || tr.id;
+    muteTrack(id, `${tr.trackName || tr.name || 'Track'} — ${tr.artistName || tr.artist || ''}`);
+    showToast({ message: `Muted "${tr.trackName || tr.name || 'Track'}"` });
+  };
+
+  const handleCtxMuteArtist = () => {
+    if (!contextMenuTrack) return;
+    const tr = contextMenuTrack;
+    hideContextMenu();
+    const artistKey = tr.artistId || tr.artistName || tr.artist;
+    const artistLabel = tr.artistName || tr.artist || 'Artist';
+    muteArtist(artistKey, artistLabel);
+    showToast({ message: `Muted artist "${artistLabel}"` });
   };
 
   const handleCtxPin = () => {
@@ -8651,7 +9424,12 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!p) return;
         if (p.type === 'artist') showArtistView(p.id, p.name);
         else if (p.type === 'album') showAlbumView(p.id, p.name);
-        else loadRemoteTrack({ id: p.id, trackId: p.id, trackName: p.name, artistName: p.artist, collectionName: p.album, albumId: p.albumId, artistId: p.artistId, artUrl: p.artUrl });
+        else if (p.type === 'playlist') showRemotePlaylistView(p.id, p.name);
+        else if (p.type === 'local-playlist') {
+          switchPage('playlists', { skipRender: true });
+          openLocalPlaylistDetail(Number(p.id));
+        }
+        else loadRemoteTrack({ id: p.id, trackId: p.id, trackName: p.name, artistName: p.artist, collectionName: p.album, albumId: p.albumId, artistId: p.artistId, artworkUrl100: p.artUrl, artUrl: p.artUrl });
       };
     });
     list.querySelectorAll('.am-sidebar-pin-remove').forEach(btn => {
@@ -8762,15 +9540,20 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ── Playlists View (User Playlists - All Playlists Grid Screenshot 2) ──
+  let playlistsViewToken = 0;
   async function renderPlaylistsPage() {
     if (!playlistsGrid) return;
+    const myToken = ++playlistsViewToken;
     const hero = document.querySelector('#page-playlists .am-hero');
+    const pageHeader = document.querySelector('#page-playlists .am-page-header-row');
     if (hero) hero.classList.remove('is-detail');
+    if (pageHeader) pageHeader.classList.remove('hidden');
     playlistDetail.classList.add('hidden');
     playlistsGrid.classList.remove('hidden');
     playlistsGrid.innerHTML = `<div class="am-loading-msg">${t('loading_playlists')}</div>`;
 
     const playlists = await getPlaylists();
+    if (myToken !== playlistsViewToken) return;
     const displayList = playlists;
 
     if (displayList.length === 0) {
@@ -8804,6 +9587,7 @@ document.addEventListener('DOMContentLoaded', () => {
         </div>
       `;
     }));
+    if (myToken !== playlistsViewToken) return;
 
     playlistsGrid.className = 'am-playlists-grid';
     playlistsGrid.innerHTML = cardsHTML.join('');
@@ -8856,18 +9640,24 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function openLocalPlaylistDetail(playlistId) {
+    const myToken = ++playlistsViewToken;
     const hero = document.querySelector('#page-playlists .am-hero');
+    const pageHeader = document.querySelector('#page-playlists .am-page-header-row');
     if (hero) hero.classList.add('is-detail');
+    if (pageHeader) pageHeader.classList.add('hidden');
     playlistsGrid.classList.add('hidden');
     playlistDetail.classList.remove('hidden');
 
     const playlists = await getPlaylists();
+    if (myToken !== playlistsViewToken) return;
     const playlist = playlists.find(p => p.id === playlistId);
     const plName = playlist?.name || 'Playlist';
 
     const tracks = await getPlaylistTracks(playlistId);
+    if (myToken !== playlistsViewToken) return;
     const isFav = plName === 'Favorites' || playlist?.name === 'Favorites';
     const firstArt = (isFav ? 'icons/favorites-playlist.png' : null) || playlist?.coverUrl || tracks[0]?.artUrl || (isFav ? 'icons/favorites-playlist.png' : 'favicon.svg');
+    const plPinned = isPinned(playlistId, 'local-playlist');
     applyPageThemeColor(firstArt);
 
     playlistDetail.innerHTML = `
@@ -8892,6 +9682,10 @@ document.addEventListener('DOMContentLoaded', () => {
             </button>
             <button class="am-playlist-action-pill" id="local-pl-added-btn">
               <span>✓ Added</span>
+            </button>
+            <button type="button" class="am-playlist-action-pill ${plPinned ? 'is-pinned' : ''}" id="local-pl-pin-btn" title="${plPinned ? (t('ctx_unpin') || 'Unpin') : (t('ctx_pin') || 'Pin')}">
+              ${PIN_ICON_SVG}
+              <span>${plPinned ? (t('ctx_pinned') || 'Pinned') : (t('ctx_pin') || 'Pin')}</span>
             </button>
           </div>
         </div>
@@ -8946,6 +9740,24 @@ document.addEventListener('DOMContentLoaded', () => {
       clearPageThemeColor();
       renderPlaylistsPage();
     };
+
+    const localPinBtn = playlistDetail.querySelector('#local-pl-pin-btn');
+    if (localPinBtn) {
+      localPinBtn.onclick = () => {
+        const nowPinned = togglePinItem({
+          id: playlistId,
+          type: 'local-playlist',
+          name: plName,
+          artist: 'Playlist',
+          artUrl: firstArt
+        });
+        localPinBtn.classList.toggle('is-pinned', nowPinned);
+        localPinBtn.title = nowPinned ? (t('ctx_unpin') || 'Unpin') : (t('ctx_pin') || 'Pin');
+        const lbl = localPinBtn.querySelector('span');
+        if (lbl) lbl.textContent = nowPinned ? (t('ctx_pinned') || 'Pinned') : (t('ctx_pin') || 'Pin');
+        showToast({ message: nowPinned ? (t('ctx_pinned') || 'Pinned') : (t('ctx_unpinned') || 'Unpinned') });
+      };
+    }
 
     const playBtn = playlistDetail.querySelector('#local-pl-play-btn');
     if (playBtn && tracks.length > 0) {

@@ -42,6 +42,23 @@ async function searchiTunes(query) {
  * @param {string} [title] - Song title (used as fallback search)
  * @returns {Promise<string|null>} Video URL for animated artwork, or null
  */
+const API_ORIGIN = 'https://api.trylyricsflow.com';
+
+let _hlsLoadPromise = null;
+function ensureHlsLoaded() {
+  if (typeof window.Hls !== 'undefined') return Promise.resolve(window.Hls);
+  if (_hlsLoadPromise) return _hlsLoadPromise;
+  _hlsLoadPromise = new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/hls.js@latest';
+    script.async = true;
+    script.onload = () => resolve(window.Hls || null);
+    script.onerror = () => resolve(null);
+    document.head.appendChild(script);
+  });
+  return _hlsLoadPromise;
+}
+
 async function resolveAnimatedVideo(candidateUrl) {
   try {
     const res = await fetch(candidateUrl);
@@ -50,8 +67,9 @@ async function resolveAnimatedVideo(candidateUrl) {
     if (contentType.includes('json')) {
       const data = await res.json();
       if (data && data.hasMotion === false) return null;
-      if (data && data.video) return data.video;
-      return null;
+      const rawUrl = data?.video || data?.video_url || data?.videoUrl || data?.url || null;
+      if (!rawUrl) return null;
+      return rawUrl.startsWith('/') ? `${API_ORIGIN}${rawUrl}` : rawUrl;
     }
     // Apple CDN master playlist (.m3u8) or redirected video stream
     return res.url || candidateUrl;
@@ -195,26 +213,34 @@ export function applyAnimatedArt(mediaBoxEl, videoUrl) {
   const isM3U8 = videoUrl.includes('.m3u8') || videoUrl.includes('/animatedart');
   let hlsInstance = null;
 
-  if (typeof Hls !== 'undefined' && Hls.isSupported() && (isM3U8 || !video.canPlayType('application/vnd.apple.mpegurl'))) {
-    hlsInstance = new Hls({ enableWorker: true, lowLatencyMode: true });
-    hlsInstance.loadSource(videoUrl);
-    hlsInstance.attachMedia(video);
-    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+  const attachVideoStream = (HlsLib) => {
+    if (isM3U8 && HlsLib && HlsLib.isSupported()) {
+      hlsInstance = new HlsLib({ enableWorker: false, maxBufferLength: 20 });
+      hlsInstance.loadSource(videoUrl);
+      hlsInstance.attachMedia(video);
+      hlsInstance.on(HlsLib.Events.MANIFEST_PARSED, () => {
+        video.play().catch(() => { });
+      });
+    } else if (isM3U8 && video.canPlayType('application/vnd.apple.mpegurl')) {
+      // Native Safari HLS
+      video.src = videoUrl;
+      video.load();
       video.play().catch(() => { });
-    });
-  } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-    // Native Safari HLS
-    video.src = videoUrl;
-    video.load();
-    video.play().catch(() => { });
+    } else {
+      // Stream MP4 video directly via <source>
+      const source = document.createElement('source');
+      source.src = videoUrl;
+      source.type = 'video/mp4';
+      video.appendChild(source);
+      video.load();
+      video.play().catch(() => { });
+    }
+  };
+
+  if (isM3U8 && typeof Hls === 'undefined' && !video.canPlayType('application/vnd.apple.mpegurl')) {
+    void ensureHlsLoaded().then((HlsLib) => attachVideoStream(HlsLib));
   } else {
-    // Stream MP4 video directly via <source>
-    const source = document.createElement('source');
-    source.src = videoUrl;
-    source.type = 'video/mp4';
-    video.appendChild(source);
-    video.load();
-    video.play().catch(() => { });
+    attachVideoStream(typeof Hls !== 'undefined' ? Hls : null);
   }
 
   // LyricsBlossom Style Mobile Mirrored Reflection

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LyricsFlow — Apple Music Sing</title>
+  <link rel="stylesheet" href="./css/sing-liquid-glass.css" />
+</head>
+<body>
+  <div class="sing-backdrop" aria-hidden="true"></div>
+
+  <main class="sing-shell">
+    <!-- Left Column: Liquid Glass Player Card -->
+    <section class="player-card liquid-glass" aria-label="Now Playing">
+      <div class="artwork-frame">
+        <div class="artwork-drop-hint">
+          Drop or choose an audio file<br />to start real-time ONNX Sing
+        </div>
+      </div>
+
+      <div class="track-meta">
+        <div>
+          <div id="trackTitle" class="track-title">LyricsFlow Sing</div>
+          <div id="trackArtist" class="track-artist">Select an audio track</div>
+        </div>
+        <button id="providerPill" class="provider-pill" type="button" title="ONNX Runtime & Sing Settings">
+          <span class="sf-icon" data-sf-icon="waveform"></span>
+          <span id="providerText">INIT</span>
+        </button>
+      </div>
+
+      <div class="scrubber-wrap">
+        <div id="scrubberTrack" class="scrubber-track" role="slider" aria-label="Playback position">
+          <div id="scrubberFill" class="scrubber-fill"></div>
+        </div>
+        <div class="time-row">
+          <span id="elapsedTime">0:00</span>
+          <span id="remainingTime">-0:00</span>
+        </div>
+      </div>
+
+      <div class="transport-row">
+        <button id="prevBtn" class="icon-btn" type="button" aria-label="Previous" data-sf-icon="backward.fill"></button>
+        <button id="playPauseBtn" class="icon-btn play-btn" type="button" aria-label="Play or Pause" data-sf-icon="play.fill"></button>
+        <button id="nextBtn" class="icon-btn" type="button" aria-label="Next" data-sf-icon="forward.fill"></button>
+      </div>
+
+      <button id="filePickerBtn" class="file-input-btn" type="button">Choose Audio File…</button>
+      <input id="audioFileInput" type="file" accept="audio/*" hidden />
+    </section>
+
+    <!-- Right Column: Synced Lyrics Stage -->
+    <section class="lyrics-stage liquid-glass" aria-label="Synced Lyrics">
+      <div id="lyricsList" class="lyrics-list"></div>
+    </section>
+  </main>
+
+  <!-- YourLyrics-style 3-State Liquid Glass Sing Control -->
+  <div class="sing-widget-anchor">
+    <div id="singCapsule" class="sing-capsule liquid-glass" role="button" tabindex="0" aria-label="Toggle Sing Mode and Vocal Level">
+      <div id="singCapsuleFill" class="sing-capsule-fill"></div>
+      <div id="singCapsuleLabel" class="sing-capsule-label">20%</div>
+      <div id="singCapsuleIcon" class="sing-capsule-icon" data-sf-icon="mic.fill"></div>
+    </div>
+  </div>
+
+  <!-- Liquid Glass Sing Model & Controls Modal -->
+  <div id="singModalBackdrop" class="sing-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="singModalTitle">
+    <div class="sing-modal liquid-glass">
+      <div class="sing-modal-header">
+        <h2 id="singModalTitle">Sing Engine</h2>
+        <button id="singModalClose" class="icon-btn" type="button" aria-label="Close" data-sf-icon="xmark"></button>
+      </div>
+      <div class="sing-modal-body">
+        <div class="sing-modal-row">
+          <span>Accelerator</span>
+          <strong id="modalProviderValue">Initializing…</strong>
+        </div>
+        <div class="sing-modal-row">
+          <span>Model Path</span>
+          <strong id="modalModelPath" style="max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">resources/models/UVR-MDX-NET-Inst_HQ_3.onnx</strong>
+        </div>
+        <div class="sing-modal-row" style="flex-direction: column; align-items: stretch; gap: 8px;">
+          <div style="display: flex; justify-content: space-between;">
+            <span>Vocal Level</span>
+            <strong id="modalVocalPercent">20%</strong>
+          </div>
+          <input id="modalVocalSlider" class="sing-horizontal-slider" type="range" min="0" max="100" value="20" />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/sing/app.js"></script>
+</body>
+</html>

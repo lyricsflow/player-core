@@ -4,6 +4,7 @@
  */
 import { LiquidGlassTabBar } from '../vendor/yourlyrics/src/renderer/solarium/index.js';
 import { capturePreviewBackdrop } from './preview-player.js';
+import { initSolariumControls } from './solarium-controls.js';
 
 const APPLE_MUSIC_ICONS = {
   home: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.93 20.16a1.94 1.94 0 0 1-1.43-.502c-.334-.335-.502-.794-.502-1.393v-7.142c0-.362.062-.688.177-.953.123-.264.326-.529.6-.75l6.145-5.157c.176-.141.344-.247.52-.318q.263-.105.564-.105c.194 0 .388.035.565.105s.352.177.52.318l6.146 5.158c.273.23.467.476.59.75.124.264.177.59.177.96v7.134c0 .59-.159 1.058-.503 1.393q-.503.503-1.428.503zm12.14-1.172q.334 0 .547-.212a.69.69 0 0 0 .22-.511v-7.142c0-.177-.026-.344-.087-.459a1 1 0 0 0-.265-.353l-6.154-5.149a.8.8 0 0 0-.177-.115.4.4 0 0 0-.15-.035.4.4 0 0 0-.158.035l-.177.115-6.145 5.15a1 1 0 0 0-.274.352 1.1 1.1 0 0 0-.088.468v7.133c0 .203.08.379.23.511a.74.74 0 0 0 .546.212zm-8.323-4.7c0-.176.062-.326.177-.432a.6.6 0 0 1 .423-.159h3.315c.176 0 .326.053.432.16s.159.255.159.431v4.973H9.756v-4.973Z"/></svg>`,
@@ -66,7 +67,11 @@ function initLiquidTabBar() {
       const main = document.querySelector('.am-main');
       if (main) main.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    onExpand: () => tabBar.setCompact(false),
+    onExpand: () => {
+      dock.classList.remove('collapsed', 'is-collapsed');
+      document.body.classList.remove('mobile-dock-collapsed');
+      tabBar.setCompact(false);
+    },
   });
 
   tabBar.element.id = 'am-liquid-nav-pill';
@@ -82,16 +87,25 @@ function initLiquidTabBar() {
   const syncTheme = () => {
     const t = document.documentElement.getAttribute('data-theme') || document.body.getAttribute('data-theme') || '';
     tabBar.setTheme(t === 'light-mode' ? 'light' : 'dark');
+    try {
+      const saved = JSON.parse(localStorage.getItem('lyricsflow_settings') || '{}');
+      const lg = saved.liquidGlassMode || 'Full (All Buttons & Elements)';
+      const mode = lg.startsWith('Off') ? 'off' : lg.startsWith('Semi') ? 'semi' : 'full';
+      document.documentElement.setAttribute('data-liquid-glass', mode);
+    } catch {}
   };
   const observer = new MutationObserver(syncTheme);
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   window.addEventListener('lyricsflow-settings-changed', syncTheme);
 
-  // Sync compact state if dock toggles .is-collapsed
-  const dockObserver = new MutationObserver(() => {
-    tabBar.setCompact(dock.classList.contains('is-collapsed'));
+  // Sync compact state if dock toggles .is-collapsed or .collapsed
+  const syncCollapsedState = () => {
+    const isCollapsed = dock.classList.contains('is-collapsed') || dock.classList.contains('collapsed');
+    tabBar.setCompact(isCollapsed);
+    document.body.classList.toggle('mobile-dock-collapsed', isCollapsed);
     requestAnimationFrame(() => tabBar.requestGlassDraw());
-  });
+  };
+  const dockObserver = new MutationObserver(syncCollapsedState);
   dockObserver.observe(dock, { attributes: true, attributeFilter: ['class'] });
 
   // Continuously re-render Solarium WebGL2 Liquid Glass as the page scrolls or themes change
@@ -118,7 +132,11 @@ function initLiquidTabBar() {
 }
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initLiquidTabBar, { once: true });
+  document.addEventListener('DOMContentLoaded', () => {
+    initLiquidTabBar();
+    initSolariumControls();
+  }, { once: true });
 } else {
   initLiquidTabBar();
+  initSolariumControls();
 }

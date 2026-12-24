@@ -5,3 +5,4 @@ out
 main/vendor/yourlyrics/node_modules/
 .vite/
 dist-output/
+unrelated-dependencies/

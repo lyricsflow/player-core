@@ -685,6 +685,38 @@ async function checkRenderer(moduleURL, wrappedFixture, pointerFixture) {
     view.update(1, 4, true);
     check('the Arabic karaoke band sweeps right to left',
       /to left/.test(maskOf(arabicWords[0])));
+    const arabicSyllables = parseLyrics('<tt xmlns="http://www.w3.org/ns/ttml"><body><div>' +
+      '<p begin="0s" end="10s">' +
+      '<span begin="0s" end="1s">أ</span><span begin="1s" end="2s">نا </span>' +
+      '<span begin="2s" end="3s">بح</span><span begin="3s" end="4s">ترم </span>' +
+      '<span begin="4s" end="5s">ش</span><span begin="5s" end="6s">فاي</span><span begin="6s" end="7s">فه </span>' +
+      '<span begin="7s" end="8s">نغ</span><span begin="8s" end="8.5s">ز</span><span begin="8.5s" end="9s">تين </span>' +
+      '<span begin="9s" end="9.2s">رسم</span><span begin="9.2s" end="9.4s">ة </span>' +
+      '<span begin="9.4s" end="9.6s">بِ</span><span begin="9.6s" end="9.8s">سْم </span>' +
+      '<span begin="9.8s" end="9.9s">ملي</span><span begin="9.9s" end="10s">ء</span>' +
+      '</p></div></body></tt>');
+    view.setLyrics(arabicSyllables, 0, 10, true);
+    const sylWords = [...view.lineElements[0].querySelectorAll('.lyrics-word')].map(el => el.textContent);
+    const sylChunks = [...view.lineElements[0].querySelectorAll('.lyrics-emphasis')].map(el => el.dataset.wordText);
+    check('Arabic syllable joining adds ZWJ only on joinable boundaries',
+      sylWords[0] === 'أ' && sylWords[1] === 'نا ' &&
+      sylWords[2] === 'بح\u200d' && sylWords[3] === '\u200dترم ' &&
+      sylWords[4] === 'ش\u200d' && sylWords[5] === '\u200dفاي\u200d' && sylWords[6] === '\u200dفه ' &&
+      sylWords[7] === 'نغ\u200d' && sylWords[8] === '\u200dز' && sylWords[9] === 'تين ' &&
+      sylWords[10] === 'رسم\u200d' && sylWords[11] === '\u200dة ' &&
+      sylWords[12] === 'بِ\u200d' && sylWords[13] === '\u200dسْم ' &&
+      sylWords[14] === 'ملي' && sylWords[15] === 'ء',
+      sylWords);
+    check('Arabic syllable joining leaves raw dataset.wordText free of ZWJ',
+      sylChunks.every(text => !text.includes('\u200d')) && sylChunks[1] === 'بحترم',
+      sylChunks);
+    const zwnjSyllables = parseLyrics('<tt xmlns="http://www.w3.org/ns/ttml"><body><div>' +
+      '<p begin="0s" end="2s"><span begin="0s" end="1s">می\u200c</span><span begin="1s" end="2s">خوام</span></p>' +
+      '</div></body></tt>');
+    view.setLyrics(zwnjSyllables, 0, 2, true);
+    const zwnjWords = [...view.lineElements[0].querySelectorAll('.lyrics-word')].map(el => el.textContent);
+    check('Arabic syllable joining respects explicit ZWNJ',
+      zwnjWords[0] === 'می\u200c' && zwnjWords[1] === 'خوام', zwnjWords);
     const arabicDuet = parseLyrics(
       '<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">' +
       '<body><div>' +

@@ -738,7 +738,8 @@ function initAlbumVersionSwitcher() {
     btn.id = 'lf-album-versions-btn';
     btn.type = 'button';
     btn.className = 'lf-chip';
-    btn.style.marginTop = '8px';
+    btn.style.marginTop = '14px';
+    btn.style.width = 'auto';
     btn.textContent = 'Other Versions / Editions';
     btn.onclick = async () => {
       const title = heading.textContent.trim().replace(/\s*\((Deluxe|Clean|Explicit|Remastered|Standard).*?\)/gi, '');
@@ -777,7 +778,14 @@ function initAlbumVersionSwitcher() {
         }
       }, '520px');
     };
-    heading.insertAdjacentElement('afterend', btn);
+    const bottomTarget = container.querySelector('.am-album-footer') || container.querySelector('.am-album-tracks');
+    if (bottomTarget && bottomTarget.classList.contains('am-album-footer')) {
+      bottomTarget.appendChild(btn);
+    } else if (bottomTarget) {
+      bottomTarget.insertAdjacentElement('afterend', btn);
+    } else {
+      container.appendChild(btn);
+    }
   });
   obs.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 }

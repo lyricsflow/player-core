@@ -16,6 +16,26 @@ contextBridge.exposeInMainWorld('wave', {
   onMaximizeChange(callback) {
     ipcRenderer.on('maximize-state', (_event, maximized) => callback(maximized));
   },
+  setUiStyle(style, options) {
+    return ipcRenderer.invoke('window:set-ui-style', style, options);
+  },
+  getWindowState() {
+    return ipcRenderer.invoke('window:get-state')
+      .then((result) => ({
+        maximized: result?.maximized === true,
+        fullscreen: result?.fullscreen === true,
+        alwaysOnTop: result?.alwaysOnTop === true
+      }))
+      .catch(() => ({ maximized: false, fullscreen: false, alwaysOnTop: false }));
+  },
+  onWindowStateChange(callback) {
+    if (typeof callback !== 'function') return;
+    ipcRenderer.on('window:state-changed', (_event, state) => callback({
+      maximized: state?.maximized === true,
+      fullscreen: state?.fullscreen === true,
+      alwaysOnTop: state?.alwaysOnTop === true
+    }));
+  },
   updateDiscordPresence(data) {
     ipcRenderer.send('discord-update', data);
   },
@@ -79,6 +99,26 @@ contextBridge.exposeInMainWorld('lyricsflow', {
   onMaximizeChange(callback) {
     ipcRenderer.on('maximize-state', (_event, maximized) => callback(maximized));
   },
+  setUiStyle(style, options) {
+    return ipcRenderer.invoke('window:set-ui-style', style, options);
+  },
+  getWindowState() {
+    return ipcRenderer.invoke('window:get-state')
+      .then((result) => ({
+        maximized: result?.maximized === true,
+        fullscreen: result?.fullscreen === true,
+        alwaysOnTop: result?.alwaysOnTop === true
+      }))
+      .catch(() => ({ maximized: false, fullscreen: false, alwaysOnTop: false }));
+  },
+  onWindowStateChange(callback) {
+    if (typeof callback !== 'function') return;
+    ipcRenderer.on('window:state-changed', (_event, state) => callback({
+      maximized: state?.maximized === true,
+      fullscreen: state?.fullscreen === true,
+      alwaysOnTop: state?.alwaysOnTop === true
+    }));
+  },
   updateDiscordPresence(data) {
     ipcRenderer.send('discord-update', data);
   },
@@ -135,4 +175,29 @@ contextBridge.exposeInMainWorld('lyricsflow', {
   },
   platform: process.platform,
   win10: isWin && (ipcRenderer.sendSync('win-build') < 22621)
+});
+
+// Expose dedicated Apple Music Sing ONNX Vocal Separation IPC Bridge
+contextBridge.exposeInMainWorld('singBridge', {
+  init(options) {
+    return ipcRenderer.invoke('sing:init', options);
+  },
+  processChunk(payload) {
+    return ipcRenderer.invoke('sing:process-chunk', payload);
+  },
+  getStatus() {
+    return ipcRenderer.invoke('sing:status');
+  },
+  downloadModel(options) {
+    return ipcRenderer.invoke('sing:download-model', options);
+  },
+  onDownloadProgress(callback) {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, data) => callback(data);
+    ipcRenderer.on('sing:download-progress', listener);
+    return () => ipcRenderer.removeListener('sing:download-progress', listener);
+  },
+  dispose() {
+    return ipcRenderer.invoke('sing:dispose');
+  }
 });

@@ -91,6 +91,18 @@
           callback(!!document.fullscreenElement);
         });
       },
+      async setUiStyle() {
+        return { ok: false };
+      },
+      async getWindowState() {
+        return { maximized: true, fullscreen: !!document.fullscreenElement, alwaysOnTop: false };
+      },
+      onWindowStateChange(callback) {
+        if (typeof callback !== 'function') return;
+        document.addEventListener('fullscreenchange', () => {
+          callback({ maximized: true, fullscreen: !!document.fullscreenElement, alwaysOnTop: false });
+        });
+      },
       async updateDiscordPresence(data) {
         if (!data || !data.title) return;
         // 1. Expose standard DOM attributes for PreMiD and browser extensions
@@ -293,6 +305,23 @@
     if (api.win10) {
       document.body.classList.add('platform-win10');
     }
+
+    const syncWindowState = (state) => {
+      const maximized = state?.maximized === true;
+      const fullscreen = state?.fullscreen === true;
+      document.body.classList.toggle('is-window-maximized', maximized);
+      document.body.classList.toggle('is-window-fullscreen', fullscreen);
+      document.body.classList.toggle('is-window-flush', maximized || fullscreen);
+    };
+
+    if (typeof api.getWindowState === 'function') {
+      api.getWindowState().then(syncWindowState).catch(() => { });
+    }
+    if (typeof api.onWindowStateChange === 'function') {
+      api.onWindowStateChange(syncWindowState);
+    } else if (typeof api.onMaximizeChange === 'function') {
+      api.onMaximizeChange((maximized) => syncWindowState({ maximized, fullscreen: false }));
+    }
   } else {
     document.documentElement.classList.add('is-web-platform');
   }
@@ -314,13 +343,13 @@
     const resolveOptics = base.resolveOptics.bind(base);
     material.backgroundTextureScaleCoefficient = 1.0;
     material.resolveOptics = (_dark, geometry) => {
-      const opts = resolveOptics(false, geometry);
+      const opts = resolveOptics(true, geometry);
       return {
         ...opts,
         bg_blurFillDarkenOpacity: 0,
-        bg_blurFillLightenOpacity: 0.08,
-        bg_blurFillNormalOpacity: 0.06,
-        bg_refractionOpacity: 0.45,
+        bg_blurFillLightenOpacity: 0.02,
+        bg_blurFillNormalOpacity: 0.02,
+        bg_refractionOpacity: 0.52,
       };
     };
     return material;
@@ -379,6 +408,11 @@
           pressScaleAmount: 0.22,
           pressTranslateAmount: 10.0,
         });
+        if (!glass.renderer) {
+          glass.dispose();
+          btn.classList.remove('is-solarium-glass');
+          continue;
+        }
         glass.element.className = 'solarium-window-control__glass';
         Object.assign(glass.element.style, {
           position: 'absolute',
@@ -410,84 +444,94 @@
   }
 
   function setupControls() {
+    if (!isElectron) return;
+
     const sidebar = document.getElementById('app-sidebar');
-    if (!sidebar) {
-      setTimeout(setupControls, 50);
-      return;
-    }
-
-    if (sidebar.querySelector('.electron-drag-bar')) return;
-
-    const dragBar = document.createElement('div');
-    dragBar.className = 'electron-drag-bar';
-
-    if (platform === 'win32') {
-      const controls = document.createElement('div');
-      controls.className = 'electron-window-controls';
-
-      const createBtn = (action, title, svgContent, customClass) => {
-        const btn = document.createElement('button');
-        btn.className = `electron-window-control ${customClass || ''}`;
-        btn.title = title;
-        btn.innerHTML = `
-          <svg class="electron-window-control-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-            ${svgContent}
-          </svg>
-        `;
-        let downX = 0;
-        let downY = 0;
-        let dragged = false;
-        btn.addEventListener('pointerdown', (e) => {
-          downX = e.clientX;
-          downY = e.clientY;
-          dragged = false;
-        });
-        btn.addEventListener('pointermove', (e) => {
-          if (e.buttons === 1 && Math.hypot(e.clientX - downX, e.clientY - downY) > 12) {
-            dragged = true;
-          }
-        });
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (dragged) {
-            dragged = false;
-            return;
-          }
-          api.windowControls(action);
-        });
-        return btn;
-      };
-
-      const maxExpandSvg = '<polygon points="4,20 4,11 13,20" fill="currentColor" stroke="none"></polygon><polygon points="20,4 20,13 11,4" fill="currentColor" stroke="none"></polygon>';
-      const maxRestoreSvg = '<polygon points="11,13 11,20 4,13" fill="currentColor" stroke="none"></polygon><polygon points="13,11 13,4 20,11" fill="currentColor" stroke="none"></polygon>';
-
-      const closeBtn = createBtn('close', 'Close', '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>', 'electron-window-control--close');
-      const minBtn = createBtn('minimize', 'Minimize', '<line x1="5" y1="12" x2="19" y2="12"></line>', 'electron-window-control--minimize');
-      const maxBtn = createBtn('maximize', 'Maximize', maxExpandSvg, 'electron-window-control--maximize');
-
-      controls.append(closeBtn, minBtn, maxBtn);
-      dragBar.appendChild(controls);
-
-      api.onMaximizeChange?.((isMaximized) => {
-        const iconSvg = maxBtn.querySelector('svg');
-        if (iconSvg) {
-          iconSvg.innerHTML = isMaximized ? maxRestoreSvg : maxExpandSvg;
-        }
-        maxBtn.title = isMaximized ? 'Restore' : 'Maximize';
-      });
-
-      // Insert drag bar at the top of the sidebar before mounting Solarium glass so bounding rects exist
+    if (sidebar && !sidebar.querySelector('.electron-drag-bar')) {
+      const dragBar = document.createElement('div');
+      dragBar.className = 'electron-drag-bar';
       sidebar.insertBefore(dragBar, sidebar.firstChild);
-      mountSolariumWindowControls([
-        { btn: closeBtn, topHex: '#ff4e46', midHex: '#f03e36', glowHex: 'rgba(255, 168, 160, 0.78)' },
-        { btn: minBtn, topHex: '#ffb000', midHex: '#f59f00', glowHex: 'rgba(255, 232, 118, 0.82)' },
-        { btn: maxBtn, topHex: '#00c40c', midHex: '#00a808', glowHex: 'rgba(136, 255, 128, 0.76)' },
-      ]);
-      return;
+    } else if (!sidebar) {
+      setTimeout(setupControls, 50);
     }
 
-    // Insert drag bar at the top of the sidebar
-    sidebar.insertBefore(dragBar, sidebar.firstChild);
+    if (!document.querySelector('.electron-top-drag-strip')) {
+      const topStrip = document.createElement('div');
+      topStrip.className = 'electron-top-drag-strip';
+      topStrip.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(topStrip);
+    }
+
+    if (document.querySelector('.electron-window-controls')) return;
+
+    const controls = document.createElement('div');
+    controls.className = 'electron-window-controls';
+
+    const createBtn = (action, title, svgContent, customClass) => {
+      const btn = document.createElement('button');
+      btn.className = `electron-window-control ${customClass || ''}`;
+      btn.title = title;
+      btn.innerHTML = `
+        <svg class="electron-window-control-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+          ${svgContent}
+        </svg>
+      `;
+      let downX = 0;
+      let downY = 0;
+      let dragged = false;
+      btn.addEventListener('pointerdown', (e) => {
+        downX = e.clientX;
+        downY = e.clientY;
+        dragged = false;
+      });
+      btn.addEventListener('pointermove', (e) => {
+        if (e.buttons === 1 && Math.hypot(e.clientX - downX, e.clientY - downY) > 12) {
+          dragged = true;
+        }
+      });
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (dragged) {
+          dragged = false;
+          return;
+        }
+        api.windowControls(action);
+      });
+      return btn;
+    };
+
+    const maxExpandSvg = '<polygon points="4,20 4,11 13,20" fill="currentColor" stroke="none"></polygon><polygon points="20,4 20,13 11,4" fill="currentColor" stroke="none"></polygon>';
+    const maxRestoreSvg = '<polygon points="11,13 11,20 4,13" fill="currentColor" stroke="none"></polygon><polygon points="13,11 13,4 20,11" fill="currentColor" stroke="none"></polygon>';
+
+    const closeBtn = createBtn('close', 'Close', '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>', 'electron-window-control--close');
+    const minBtn = createBtn('minimize', 'Minimize', '<line x1="5" y1="12" x2="19" y2="12"></line>', 'electron-window-control--minimize');
+    const maxBtn = createBtn('maximize', 'Maximize', maxExpandSvg, 'electron-window-control--maximize');
+
+    controls.append(closeBtn, minBtn, maxBtn);
+    document.body.appendChild(controls);
+
+    const updateMaxGlyph = (isMaximized) => {
+      const iconSvg = maxBtn.querySelector('svg');
+      if (iconSvg) {
+        iconSvg.innerHTML = isMaximized ? maxRestoreSvg : maxExpandSvg;
+      }
+      maxBtn.title = isMaximized ? 'Restore' : 'Maximize';
+    };
+
+    if (typeof api.getWindowState === 'function') {
+      api.getWindowState().then((state) => updateMaxGlyph(state?.maximized === true)).catch(() => { });
+    }
+    if (typeof api.onWindowStateChange === 'function') {
+      api.onWindowStateChange((state) => updateMaxGlyph(state?.maximized === true));
+    } else {
+      api.onMaximizeChange?.(updateMaxGlyph);
+    }
+
+    mountSolariumWindowControls([
+      { btn: closeBtn, topHex: '#ff2b22', midHex: '#d40000', glowHex: 'rgba(255, 110, 96, 0.55)' },
+      { btn: minBtn, topHex: '#ffa800', midHex: '#e07b00', glowHex: 'rgba(255, 224, 102, 0.62)' },
+      { btn: maxBtn, topHex: '#00c818', midHex: '#008f0a', glowHex: 'rgba(110, 255, 120, 0.55)' },
+    ]);
   }
 
   // Handle deep link route events from main process (trylyricsflow.com and lyricsflow://)

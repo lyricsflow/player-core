@@ -87,8 +87,11 @@ class SettingsManager {
       showSongwriters: true,
       hideLyricsProvider: false,
       themePreset: "Aero Dark", // Aero Dark, Aero Glass / Tint, OLED Black, Dynamic Vibrant
+      liquidGlassMode: "Full (All Buttons & Elements)", // Off (No Glass), Semi (Dropdowns & Elements), Full (All Buttons & Elements)
       audioQuality: "Lossless (ALAC)", // Lossless (ALAC), Dolby Atmos / Spatial, High Quality (AAC 256k)
       dolbyAtmos: false,
+      spatialHrtf: false,
+      energyMatchedCrossfade: true,
       airPodsIcon: false,
       bluetoothDeviceName: "AirPods Pro",
       eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -270,6 +273,21 @@ class SettingsManager {
     // Device View Mode (Auto / Desktop / iOS / iPadOS / tvOS)
     const viewMode = this.settings.deviceViewMode || "Auto";
     root.setAttribute("data-device-view", viewMode.toLowerCase());
+    if (this._lastDeviceViewMode !== viewMode) {
+      const animate = this._lastDeviceViewMode !== undefined;
+      this._lastDeviceViewMode = viewMode;
+      const styleMap = {
+        Auto: "macos",
+        Desktop: "macos",
+        iOS: "ios",
+        iPadOS: "ipados",
+        tvOS: "tvos"
+      };
+      const electronApi = window.lyricsflow || window.wave;
+      if (electronApi && !electronApi.isWeb && typeof electronApi.setUiStyle === "function") {
+        electronApi.setUiStyle(styleMap[viewMode] || "macos", { animate }).catch(() => { });
+      }
+    }
     const playerIframe = document.getElementById("player-drawer-iframe");
     if (playerIframe?.contentWindow) {
       try {

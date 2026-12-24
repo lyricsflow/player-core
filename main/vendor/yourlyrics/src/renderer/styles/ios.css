@@ -112,10 +112,9 @@ body[data-ui-style="ios"] :is(.title-row, .artist) {
   /* The text starts one artwork-plus-gap after the cover's left edge, which
      reproduces the phone offset at every size. */
   left: calc(var(--art-left) + var(--ios-cluster) * 0.217);
-  /* The column keeps its phone width until stretching it to the menu button
-     is wider; the 48px keeps clear of the 44px metadata menu plus its gap. */
-  width: max(calc(var(--ios-cluster) * 0.558),
-    calc(var(--ios-inset) + var(--ios-content) - 48px - var(--art-left) - var(--ios-cluster) * 0.217));
+  /* Keep clear of both the favorite star and metadata menu buttons (84px)
+     at every width so the title/explicit badge never overlap the star. */
+  width: calc(var(--ios-inset) + var(--ios-content) - 84px - var(--art-left) - var(--ios-cluster) * 0.217);
   padding: 0;
   translate: none;
   line-height: 1.24;
@@ -447,13 +446,13 @@ body[data-ui-style="ios"] .ios-artwork-toggle {
 }
 body[data-ui-style="ios"].is-lyrics-hidden .ios-artwork-toggle { display: none; }
 
-body[data-ui-style="ios"] :is(.time, .playback-controls, .lyrics-toggle, .ios-bottom-action, .ios-airplay-label) { transition: opacity 300ms ease, visibility 0s; }
+body[data-ui-style="ios"] :is(.time, .lf-quality-badge, .playback-controls, .lyrics-toggle, .ios-bottom-action, .ios-airplay-label) { transition: opacity 300ms ease, visibility 0s; }
 body[data-ui-style="ios"] .progress {
   transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1),
     border-radius 600ms cubic-bezier(0.22, 1, 0.36, 1), background-color 600ms ease,
     opacity 300ms ease, visibility 0s;
 }
-body[data-ui-style="ios"].is-ios-idle :is(.progress, .time, .playback-controls, .lyrics-toggle, .ios-bottom-action, .ios-airplay-label) {
+body[data-ui-style="ios"].is-ios-idle :is(.progress, .time, .lf-quality-badge, .playback-controls, .lyrics-toggle, .ios-bottom-action, .ios-airplay-label) {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
@@ -465,7 +464,7 @@ body[data-ui-style="ios"].is-ios-idle .lyrics-mask {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  body[data-ui-style="ios"] :is(.artwork, .title, .artist, .metadata-menu, .lyrics, .lyrics-mask, .progress, .progress-fill, .time, .playback-controls, .lyrics-toggle, .ios-bottom-action, .ios-airplay-label) { transition: none; }
+  body[data-ui-style="ios"] :is(.artwork, .title, .artist, .metadata-menu, .lyrics, .lyrics-mask, .progress, .progress-fill, .time, .lf-quality-badge, .playback-controls, .lyrics-toggle, .ios-bottom-action, .ios-airplay-label) { transition: none; }
 }
 
 /* One shared composition contains the original video and its stretched clone.

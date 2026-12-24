@@ -692,6 +692,7 @@ if (isLyricsFlowMode) {
 
   function setQueueVisible(visible) {
     queueVisible = Boolean(visible);
+    document.body.classList.toggle('is-queue-visible', queueVisible);
     const lyricsSection = document.querySelector('section.lyrics');
     if (lyricsSection) {
       lyricsSection.style.display = queueVisible ? 'none' : '';
@@ -1815,9 +1816,8 @@ if (isLyricsFlowMode) {
         return null;
       };
 
-      const primarySet = new Set(['lyricsflow-community', 'lyricsflow']);
-      const primaryProviders = activeOrder.filter((id) => primarySet.has(id));
-      const fallbackProviders = activeOrder.filter((id) => !primarySet.has(id));
+      const primaryProviders = activeOrder.slice(0, 2);
+      const fallbackProviders = activeOrder.slice(2);
 
       let unsyncedFallback = null;
 
@@ -1925,7 +1925,7 @@ if (isLyricsFlowMode) {
     const communityIds = [songId, albumId].filter((id, idx, arr) => id && arr.indexOf(id) === idx);
     for (const cid of communityIds) {
       try {
-        const communityUrl = `${API_BASE}/v1/covers/animated/${encodeURIComponent(cid)}`;
+        const communityUrl = `${API_BASE}/v1/covers/animated/${encodeURIComponent(cid)}.m3u8?aspect=${encodeURIComponent(aspect)}`;
         const res = await fetch(communityUrl, {
           method: 'HEAD',
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -2072,8 +2072,17 @@ if (isLyricsFlowMode) {
     }
   }
 
+  const parentElectronApi = (() => {
+    try {
+      const api = window.parent?.lyricsflow || window.parent?.wave;
+      return api && !api.isWeb ? api : null;
+    } catch {
+      return null;
+    }
+  })();
+
   window.app = {
-    platform: navigator.platform?.toLowerCase().includes('mac') ? 'darwin' : 'win32',
+    platform: parentElectronApi?.platform || (navigator.platform?.toLowerCase().includes('mac') ? 'darwin' : 'win32'),
     isDev: false,
     isPackaged: false,
     getHostname: async () => 'LyricsFlow',
@@ -2232,7 +2241,12 @@ if (isLyricsFlowMode) {
       },
     },
     window: {
-      setUiStyle: async () => {},
+      setUiStyle: async (style, options) => {
+        if (parentElectronApi?.setUiStyle) {
+          return parentElectronApi.setUiStyle(style, options);
+        }
+        return { ok: false };
+      },
       setUiScale: async (s) => s ?? 1,
       getUiScale: async () => 1,
       minimize: async () => {
@@ -2246,14 +2260,46 @@ if (isLyricsFlowMode) {
           window.parent.postMessage({ action: 'closePlayerDrawer' }, '*');
         }
       },
-      isMaximized: async () => true,
-      isAlwaysOnTop: async () => false,
+      isMaximized: async () => {
+        if (parentElectronApi?.getWindowState) {
+          const state = await parentElectronApi.getWindowState();
+          return state?.maximized === true;
+        }
+        return true;
+      },
+      isAlwaysOnTop: async () => {
+        if (parentElectronApi?.getWindowState) {
+          const state = await parentElectronApi.getWindowState();
+          return state?.alwaysOnTop === true;
+        }
+        return false;
+      },
       setAlwaysOnTop: async () => false,
       togglePin: async () => false,
-      onAlwaysOnTopChange: () => {},
-      onMaximizedChange: () => {},
-      getState: async () => ({ maximized: true, fullscreen: true, alwaysOnTop: false }),
-      onStateChange: () => {},
+      onAlwaysOnTopChange: (cb) => {
+        if (typeof cb === 'function' && parentElectronApi?.onWindowStateChange) {
+          parentElectronApi.onWindowStateChange((state) => cb(state?.alwaysOnTop === true));
+        }
+      },
+      onMaximizedChange: (cb) => {
+        if (typeof cb !== 'function') return;
+        if (parentElectronApi?.onMaximizeChange) {
+          parentElectronApi.onMaximizeChange(cb);
+        } else if (parentElectronApi?.onWindowStateChange) {
+          parentElectronApi.onWindowStateChange((state) => cb(state?.maximized === true));
+        }
+      },
+      getState: async () => {
+        if (parentElectronApi?.getWindowState) {
+          return parentElectronApi.getWindowState();
+        }
+        return { maximized: true, fullscreen: true, alwaysOnTop: false };
+      },
+      onStateChange: (cb) => {
+        if (typeof cb === 'function' && parentElectronApi?.onWindowStateChange) {
+          parentElectronApi.onWindowStateChange(cb);
+        }
+      },
     },
     loudness: {
       onVolume: (cb) => {
@@ -2370,10 +2416,33 @@ if (isLyricsFlowMode) {
       syncFavoriteState();
     }
 
+    const isElectronEnv = Boolean(
+      (typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent)) ||
+      window.electronAPI ||
+      window.parent?.electronAPI
+    );
+    document.body.classList.toggle('is-electron', isElectronEnv);
+
+    const urlPanel = new URLSearchParams(window.location.search).get('panel');
+    if (urlPanel === 'lyrics' || urlPanel === 'queue') {
+      document.body.dataset.lfPanel = urlPanel;
+    }
+
     const dismissBtn = document.getElementById('lf-dismiss-btn');
     if (dismissBtn) {
       dismissBtn.addEventListener('click', () => {
         if (window.parent !== window) {
+          window.parent.postMessage({ action: 'closePlayerDrawer' }, '*');
+        }
+      });
+    }
+
+    const miniWinBtn = document.getElementById('lf-mini-window-btn');
+    if (miniWinBtn) {
+      miniWinBtn.addEventListener('click', () => {
+        if (typeof window.app?.window?.minimize === 'function') {
+          window.app.window.minimize().catch(() => {});
+        } else if (window.parent !== window) {
           window.parent.postMessage({ action: 'closePlayerDrawer' }, '*');
         }
       });
@@ -2483,6 +2552,9 @@ if (isLyricsFlowMode) {
     } else if (data.action === 'setVolume' && Number.isFinite(data.volume)) {
       window.app.setVolume(data.volume);
     } else if (data.action === 'switchView') {
+      if (document.body.dataset.lfPanel) {
+        document.body.dataset.lfPanel = data.view === 'queue' ? 'queue' : 'lyrics';
+      }
       setQueueVisible(data.view === 'queue');
     } else if (data.action === 'settingsUpdated' || data.action === 'setAudioQuality') {
       applyLiveAudioSettings(true);

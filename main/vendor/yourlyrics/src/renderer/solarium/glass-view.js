@@ -167,6 +167,41 @@ export class LiquidGlassView {
     });
     this.surface.append(this.canvas);
 
+    this._restoredParentClass = null;
+    this._onContextLost = (event) => {
+      event.preventDefault();
+      if (this.frameHandle) {
+        cancelAnimationFrame(this.frameHandle);
+        this.frameHandle = 0;
+      }
+      this.renderer = null;
+      this.canvas.style.visibility = 'hidden';
+      this.element.dataset.solariumFallback = 'true';
+      const parent = this.element.parentElement;
+      if (parent && parent.classList.contains('is-solarium-glass')) {
+        parent.classList.remove('is-solarium-glass');
+        this._restoredParentClass = parent;
+      }
+    };
+    this._onContextRestored = () => {
+      if (this.disposed) return;
+      try {
+        this.renderer = new LiquidGlassRenderer(this.canvas);
+        this.canvas.style.visibility = '';
+        delete this.element.dataset.solariumFallback;
+        if (this._restoredParentClass?.isConnected) {
+          this._restoredParentClass.classList.add('is-solarium-glass');
+        }
+        this._restoredParentClass = null;
+        this._capturedOnce = false;
+        this.requestDraw();
+      } catch (err) {
+        console.warn('[solarium] Failed to restore WebGL2 context, keeping CSS fallback:', err);
+      }
+    };
+    this.canvas.addEventListener('webglcontextlost', this._onContextLost, false);
+    this.canvas.addEventListener('webglcontextrestored', this._onContextRestored, false);
+
     this.captureCanvas = document.createElement('canvas');
     this.captureContext = this.captureCanvas.getContext('2d');
 
@@ -992,6 +1027,11 @@ export class LiquidGlassView {
   dispose() {
     this.disposed = true;
     this._unbindInteractive();
+    if (this.canvas) {
+      this.canvas.removeEventListener('webglcontextlost', this._onContextLost, false);
+      this.canvas.removeEventListener('webglcontextrestored', this._onContextRestored, false);
+    }
+    this._restoredParentClass = null;
     if (this.pressTransformTarget) {
       this.pressTransformTarget.style.transform = '';
     }

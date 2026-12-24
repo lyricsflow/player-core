@@ -9,6 +9,28 @@ const PROXIES = [
   (url) => `${API_BASE}/proxy?url=${encodeURIComponent(url)}`
 ];
 
+// #193 Exponential backoff + full jitter for transient 429/5xx/network failures
+async function fetchWithBackoff(targetUrl, fetchOptions = {}, maxRetries = 2, baseDelayMs = 350) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const res = await fetch(targetUrl, fetchOptions);
+      if (res.ok || (res.status < 500 && res.status !== 429)) {
+        return res;
+      }
+      lastErr = new Error(`HTTP ${res.status} ${res.statusText}`);
+    } catch (err) {
+      lastErr = err;
+    }
+    if (attempt < maxRetries) {
+      const cap = baseDelayMs * Math.pow(2, attempt);
+      const jitterMs = Math.round(Math.random() * cap);
+      await new Promise((r) => setTimeout(r, jitterMs));
+    }
+  }
+  throw lastErr || new Error('Request failed after retries');
+}
+
 /**
  * Attempts to fetch a URL through a direct attempt first, then a rotation of CORS proxies.
  * @param {string} url - The target URL.
@@ -39,7 +61,7 @@ export async function robustFetch(url, options = {}) {
         const proxiedUrl = PROXIES[i](url);
         console.log(`[NetworkUtils] Trying proxy ${i + 1}: ${new URL(proxiedUrl).hostname}`);
 
-        const response = await fetch(proxiedUrl, fetchOptions);
+        const response = await fetchWithBackoff(proxiedUrl, fetchOptions);
 
         if (response.ok) {
           return response;
@@ -68,7 +90,7 @@ export async function robustFetch(url, options = {}) {
   const tryDirect = async () => {
     try {
       console.log(`[NetworkUtils] Trying direct fetch: ${trimmedUrl}`);
-      const directResponse = await fetch(trimmedUrl, fetchOptions);
+      const directResponse = await fetchWithBackoff(trimmedUrl, fetchOptions);
       if (directResponse.ok) {
         return directResponse;
       }

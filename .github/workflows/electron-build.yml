@@ -27,12 +27,15 @@ jobs:
           - os: windows-latest
             artifact_name: LyricsFlow-win
             upload_name: LyricsFlow-win-${{ github.ref_name }}
+            build_script: dist:win
           - os: macos-latest
             artifact_name: LyricsFlow-mac
             upload_name: LyricsFlow-mac-${{ github.ref_name }}
+            build_script: dist:mac
           - os: ubuntu-latest
             artifact_name: LyricsFlow-linux
             upload_name: LyricsFlow-linux-${{ github.ref_name }}
+            build_script: dist:linux
 
     steps:
       - name: Checkout repository
@@ -51,16 +54,23 @@ jobs:
         run: npm ci
 
       - name: Build Electron app
-        run: npm run make
+        run: npm run ${{ matrix.build_script }} -- --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: false
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.upload_name }}
-          path: out/make/**/*
+          path: |
+            dist-output/*.exe
+            dist-output/*.dmg
+            dist-output/*.zip
+            dist-output/*.AppImage
+            dist-output/*.deb
+            dist-output/*.yml
           retention-days: 30
 
   release:

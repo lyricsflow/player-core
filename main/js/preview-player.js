@@ -9,6 +9,7 @@ import { escapeHTML } from './security-utils.js';
 import { t } from './i18n.js';
 import { settingsManager } from './settings-manager.js';
 import { parseAudioMetadata } from './metadata-parser.js';
+import { recordPlaySession } from './taste-signals.js';
 import {
   initPlayerButton,
   setPlayerIcon,
@@ -21,6 +22,11 @@ import {
   LiquidGlassView,
   createMenuMaterial,
 } from '../vendor/yourlyrics/src/renderer/solarium/index.js';
+import {
+  LyricsView,
+  parseLyrics,
+} from '../vendor/yourlyrics/src/renderer/lyrics/index.js';
+import { QueueView } from '../vendor/yourlyrics/src/renderer/ui/queue-view.js';
 import {
   setProgress as setAeroProgress,
 } from 'https://nurislamaibekuly.github.io/aeroui/src/components/progress/progress.js';
@@ -248,6 +254,12 @@ export class PreviewPlayer {
     this.solariumGlass = null;
     this._solariumRenderTimer = null;
     this._solariumResizeObserver = null;
+    this._sessionTrack = null;
+    this._sessionPlayStartPerf = null;
+    this._sessionAccumMs = 0;
+    this._sessionRewinds = 0;
+    this._sessionRepeats = 0;
+    this._sessionFinalized = false;
 
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', () => this._initDOM());
@@ -392,9 +404,12 @@ export class PreviewPlayer {
             <button class="am-preview-btn am-preview-airplay-btn" id="am-preview-airplay-btn" title="AirPlay" aria-label="AirPlay">
               <img src="icons/airplay.png" alt="AirPlay">
             </button>
-            <button class="am-preview-btn am-preview-vol-btn" id="am-preview-vol-btn" title="Volume" aria-label="Volume">
-              <svg width="20" height="20" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true" id="am-preview-vol-icon"><path transform="translate(2,11.149)" d="m23.477 39.911c1.4129 0 2.431-1.0389 2.431-2.431v-33.141c0-1.3921-1.0181-2.5349-2.4726-2.5349-1.0181 0-1.7038 0.43634-2.805 1.4752l-9.2046 8.6644c-0.14545 0.12464-0.31166 0.18698-0.51945 0.18698h-6.2126c-2.9297 0-4.5088 1.5999-4.5088 4.7374v8.0411c0 3.1167 1.5791 4.7166 4.5088 4.7166h6.2126c0.20779 0 0.374 0.06234 0.51945 0.18698l9.2046 8.7475c0.99732 0.93501 1.8285 1.3506 2.8466 1.3506z"/><path transform="translate(2,11.149)" d="m34.864 29.959c0.70647 0.49868 1.7246 0.35323 2.3271-0.47787 1.6205-2.1817 2.5971-5.3815 2.5971-8.6436 0-3.2621-0.9766-6.4411-2.5971-8.6436-0.60255-0.83111-1.5999-0.97655-2.3271-0.49868-0.89345 0.62336-1.0181 1.683-0.35319 2.5765 1.2051 1.6207 1.9323 4.0932 1.9323 6.5658 0 2.4726-0.76881 4.9451-1.9531 6.5866-0.62332 0.89345-0.51945 1.9116 0.374 2.5349z"/><path transform="translate(2,11.149)" d="m43.154 35.569c0.81021 0.54023 1.8077 0.33245 2.3894-0.49867 2.7426-3.8231 4.3426-8.9137 4.3426-14.233 0-5.3399-1.5583-10.451-4.3426-14.254-0.60255-0.81034-1.5791-1.0181-2.3894-0.47787-0.78979 0.54021-0.91447 1.5583-0.29106 2.4518 2.2647 3.3245 3.6779 7.6878 3.6779 12.28s-1.3923 8.9969-3.6779 12.28c-0.60255 0.89345-0.49872 1.9116 0.29106 2.4518z"/></svg>
-            </button>
+            <div class="am-preview-vol-wrap" id="am-preview-vol-wrap" style="display:inline-flex;align-items:center;gap:6px;">
+              <button class="am-preview-btn am-preview-vol-btn" id="am-preview-vol-btn" title="Volume" aria-label="Volume">
+                <svg width="20" height="20" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true" id="am-preview-vol-icon"><path transform="translate(2,11.149)" d="m23.477 39.911c1.4129 0 2.431-1.0389 2.431-2.431v-33.141c0-1.3921-1.0181-2.5349-2.4726-2.5349-1.0181 0-1.7038 0.43634-2.805 1.4752l-9.2046 8.6644c-0.14545 0.12464-0.31166 0.18698-0.51945 0.18698h-6.2126c-2.9297 0-4.5088 1.5999-4.5088 4.7374v8.0411c0 3.1167 1.5791 4.7166 4.5088 4.7166h6.2126c0.20779 0 0.374 0.06234 0.51945 0.18698l9.2046 8.7475c0.99732 0.93501 1.8285 1.3506 2.8466 1.3506z"/><path transform="translate(2,11.149)" d="m34.864 29.959c0.70647 0.49868 1.7246 0.35323 2.3271-0.47787 1.6205-2.1817 2.5971-5.3815 2.5971-8.6436 0-3.2621-0.9766-6.4411-2.5971-8.6436-0.60255-0.83111-1.5999-0.97655-2.3271-0.49868-0.89345 0.62336-1.0181 1.683-0.35319 2.5765 1.2051 1.6207 1.9323 4.0932 1.9323 6.5658 0 2.4726-0.76881 4.9451-1.9531 6.5866-0.62332 0.89345-0.51945 1.9116 0.374 2.5349z"/><path transform="translate(2,11.149)" d="m43.154 35.569c0.81021 0.54023 1.8077 0.33245 2.3894-0.49867 2.7426-3.8231 4.3426-8.9137 4.3426-14.233 0-5.3399-1.5583-10.451-4.3426-14.254-0.60255-0.81034-1.5791-1.0181-2.3894-0.47787-0.78979 0.54021-0.91447 1.5583-0.29106 2.4518 2.2647 3.3245 3.6779 7.6878 3.6779 12.28s-1.3923 8.9969-3.6779 12.28c-0.60255 0.89345-0.49872 1.9116 0.29106 2.4518z"/></svg>
+              </button>
+              <input type="range" id="am-preview-vol-slider" min="0" max="1" step="0.01" value="1" aria-label="Volume slider" style="width:0;opacity:0;pointer-events:none;transition:width 200ms ease,opacity 180ms ease;accent-color:#fff;height:4px;cursor:pointer;" />
+            </div>
           </div>
         </div>
       `;
@@ -521,14 +536,380 @@ export class PreviewPlayer {
       this.artEl.style.cursor = 'pointer';
       this.artEl.onclick = (e) => triggerZoomToPlayer(e);
     }
+    const ensureRightSidebarStyles = () => {
+      if (document.getElementById('lf-right-sidebar-styles')) return;
+      const style = document.createElement('style');
+      style.id = 'lf-right-sidebar-styles';
+      style.textContent = `
+        @property --fill { syntax: "<length>"; inherits: false; initial-value: 0px; }
+        @property --char-fill { syntax: "<length>"; inherits: false; initial-value: 0px; }
+        @property --glyph-fill { syntax: "<length>"; inherits: false; initial-value: 0px; }
+        @property --background-fill { syntax: "<length>"; inherits: false; initial-value: 0px; }
+        #lf-right-sidebar {
+          position: fixed;
+          top: 0;
+          right: 0;
+          bottom: 0;
+          width: 360px;
+          max-width: 90vw;
+          z-index: 900;
+          background: #1c1c1e;
+          border-left: 1px solid rgba(255, 255, 255, 0.08);
+          transform: translateX(100%);
+          transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+          display: flex;
+          flex-direction: column;
+          overflow: hidden;
+          color: #fff;
+        }
+        #lf-right-sidebar[data-open="true"] { transform: translateX(0); }
+        #lf-right-sidebar .lf-sb-panel { flex: 1; min-height: 0; display: none; flex-direction: column; overflow: hidden; position: relative; }
+        #lf-right-sidebar[data-panel="lyrics"] .lf-sb-lyrics-panel { display: flex; }
+        #lf-right-sidebar[data-panel="queue"] .lf-sb-queue-panel { display: flex; padding: 16px 14px; overflow-y: auto; }
+        #lf-sb-lyrics-host { flex: 1; width: 100%; height: 100%; min-height: 0; display: block; }
+        #lf-right-sidebar .lf-sb-status { position: absolute; top: 28px; left: 20px; right: 20px; z-index: 2; color: rgba(255,255,255,0.55); font-size: 15px; font-weight: 600; pointer-events: none; }
+        #lf-right-sidebar .yl-queue-view { display: flex; flex-direction: column; gap: 12px; height: 100%; }
+        #lf-right-sidebar .yl-queue-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        #lf-right-sidebar .yl-queue-mode-pill { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; border-radius: 999px; border: none; background: rgba(255,255,255,0.14); color: rgba(255,255,255,0.9); font-size: 12px; font-weight: 600; cursor: pointer; }
+        #lf-right-sidebar .yl-queue-mode-pill svg { width: 16px; height: 11px; }
+        #lf-right-sidebar .yl-queue-mode-pill.is-active { background: rgba(255,255,255,0.92); color: #111; }
+        #lf-right-sidebar .yl-queue-header { display: flex; align-items: center; justify-content: space-between; }
+        #lf-right-sidebar .yl-queue-header-copy { display: flex; flex-direction: column; gap: 2px; }
+        #lf-right-sidebar .yl-queue-title { font-size: 14px; font-weight: 700; }
+        #lf-right-sidebar .yl-queue-subtitle { font-size: 12px; color: rgba(255,255,255,0.55); }
+        #lf-right-sidebar .yl-queue-clear { background: none; border: none; color: #fa586a; font-size: 13px; font-weight: 600; cursor: pointer; }
+        #lf-right-sidebar .yl-queue-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+        #lf-right-sidebar .yl-queue-item { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; cursor: pointer; }
+        #lf-right-sidebar .yl-queue-item:hover { background: rgba(255,255,255,0.08); }
+        #lf-right-sidebar .yl-queue-item.is-current { background: rgba(255,255,255,0.14); }
+        #lf-right-sidebar .yl-queue-art { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; flex-shrink: 0; background: rgba(255,255,255,0.08); }
+        #lf-right-sidebar .yl-queue-meta { flex: 1; min-width: 0; }
+        #lf-right-sidebar .yl-queue-track-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #lf-right-sidebar .yl-queue-track-artist { font-size: 12px; color: rgba(255,255,255,0.58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        #lf-right-sidebar .yl-queue-remove { background: none; border: none; color: rgba(255,255,255,0.5); font-size: 16px; cursor: pointer; padding: 4px; }
+      `;
+      document.head.appendChild(style);
+    };
+
+    const syncSidebarQueue = () => {
+      if (!this._sidebarQueueView) return;
+      const sig = `${this.currentIndex}:${(this.queue || []).length}:${(this.queue || []).map(t => t.id || t.trackId || t.title || '').join(',')}`;
+      if (this._sidebarQueueSig === sig) return;
+      this._sidebarQueueSig = sig;
+      const items = (this.queue || []).map((t) => ({
+        title: t.title || t.name || 'Track',
+        artist: t.artist || t.artistName || '',
+        album: t.album || t.collectionName || '',
+        artwork: t.artUrl || t.artworkUrlLarge || t.artworkUrl100 || '',
+      }));
+      this._sidebarQueueView.setQueue(items, this.currentIndex);
+    };
+
+    const loadSidebarLyrics = async () => {
+      if (!this._sidebarLyricsView) return;
+      const track = this.queue?.[this.currentIndex];
+      const statusEl = this._sidebarLyricsStatus;
+      if (!track) {
+        this._sidebarLyricsView.clear();
+        if (statusEl) { statusEl.textContent = 'Play a song to see lyrics'; statusEl.hidden = false; }
+        return;
+      }
+      const key = `${track.id || track.trackId || ''}|${track.title || track.name || ''}|${track.artist || ''}`;
+      if (this._sidebarLyricsKey === key) return;
+      this._sidebarLyricsKey = key;
+      this._sidebarLyricsView.clear();
+      if (statusEl) { statusEl.textContent = 'Loading lyrics…'; statusEl.hidden = false; }
+
+      try {
+        const apiBase = window.API_BASE || window.LYRICSFLOW_API_BASE || '';
+        const trackId = track.id || track.trackId || track.amTrackId;
+        const title = track.title || track.name || '';
+        const artist = track.artist || track.artistName || '';
+        const album = track.album || track.collectionName || '';
+        let lyricsText = '';
+
+        const drawerIframe = document.getElementById('player-drawer-iframe');
+        if (drawerIframe?.contentWindow?.app?.lyrics?.get) {
+          try {
+            const payload = await drawerIframe.contentWindow.app.lyrics.get({
+              title,
+              artist,
+              album,
+              durationSeconds: this.audio?.duration || 0,
+            });
+            if (payload?.text) lyricsText = payload.text;
+          } catch {}
+        }
+
+        const tryJson = async (url) => {
+          try {
+            const r = await fetch(url);
+            return r.ok ? await r.json().catch(() => null) : null;
+          } catch {
+            return null;
+          }
+        };
+
+        const extractText = (d) =>
+          d?.ttml || d?.lyrics || d?.data?.ttml || d?.data?.lyrics || d?.syncedLyrics || d?.plainLyrics || '';
+
+        if (!lyricsText) {
+          const defaultOrder = ['lyricsflow-community', 'lyricsflow', 'paxsenix', 'unison', 'betterlyrics', 'liriqo', 'lrclib'];
+          const aliasMap = { lfcommunity: 'lyricsflow-community', custom: 'lyricsflow-community', apple: 'lyricsflow', aml: 'lyricsflow' };
+          let saved = {};
+          try { saved = JSON.parse(localStorage.getItem('lyricsflow_settings') || '{}'); } catch {}
+          const disabled = new Set((saved.disabledLyricsSources || []).map((s) => aliasMap[String(s).toLowerCase()] || String(s).toLowerCase()));
+          const order = [];
+          for (const raw of [...(saved.lyricsSourceOrder || []), ...defaultOrder]) {
+            const id = aliasMap[String(raw).toLowerCase()] || String(raw).toLowerCase();
+            if (defaultOrder.includes(id) && !disabled.has(id) && !order.includes(id)) order.push(id);
+          }
+
+          for (const providerId of order) {
+            if (lyricsText) break;
+            if (providerId === 'lyricsflow-community' && apiBase && trackId) {
+              const d = await tryJson(`${apiBase}/community/lyrics/${encodeURIComponent(trackId)}`);
+              lyricsText = extractText(d);
+            } else if (providerId === 'lyricsflow' && apiBase) {
+              if (trackId) lyricsText = extractText(await tryJson(`${apiBase}/lyrics?song=${encodeURIComponent(trackId)}`));
+              if (!lyricsText && title) {
+                const qs = new URLSearchParams({ title, artist, album }).toString();
+                lyricsText = extractText(await tryJson(`${apiBase}/lyrics/get?${qs}`));
+              }
+            } else if (providerId === 'paxsenix' && trackId) {
+              const d = await tryJson(`https://lyrics.paxsenix.org/apple-music/lyrics?id=${encodeURIComponent(trackId)}`);
+              lyricsText = extractText(d);
+            } else if (providerId === 'unison' && title && artist) {
+              const qs = new URLSearchParams({ song: title, artist }).toString();
+              const d = await tryJson(`https://unison.betterlyrics.org/lyrics?${qs}`);
+              lyricsText = d?.success ? (d?.data?.lyrics || '') : '';
+            } else if (providerId === 'betterlyrics' && title) {
+              const qs = new URLSearchParams({ s: title, a: artist, al: album }).toString();
+              const d = await tryJson(`https://lyrics-api.boidu.dev/getLyrics?${qs}`);
+              lyricsText = extractText(d);
+            } else if (providerId === 'liriqo' && title) {
+              const qs = new URLSearchParams({ title, artist, fast: '1' }).toString();
+              const d = await tryJson(`https://api.liriqo-alfarrizi.my.id/lyrics?${qs}`);
+              lyricsText = d?.primary?.ttml || d?.primary?.lrc || d?.primary?.lyrics || '';
+            } else if (providerId === 'lrclib' && title) {
+              const qs = new URLSearchParams({ track_name: title, artist_name: artist }).toString();
+              lyricsText = extractText(await tryJson(`https://lrclib.net/api/get?${qs}`));
+              if (!lyricsText) {
+                const rows = await tryJson(`https://lrclib.net/api/search?${qs}`);
+                const hit = Array.isArray(rows) ? rows.find((row) => row?.syncedLyrics || row?.plainLyrics) : null;
+                lyricsText = hit?.syncedLyrics || hit?.plainLyrics || '';
+              }
+            }
+          }
+        }
+
+        if (this._sidebarLyricsKey !== key) return;
+        if (!lyricsText) {
+          if (statusEl) { statusEl.textContent = 'No lyrics available for this track.'; statusEl.hidden = false; }
+          return;
+        }
+        const parsed = parseLyrics(lyricsText);
+        if (statusEl) statusEl.hidden = true;
+        const pos = parseFloat(this.container?.getAttribute('data-position') || '0') / 1000 || (this.audio?.currentTime || 0);
+        const dur = parseFloat(this.container?.getAttribute('data-duration') || '0') / 1000 || (this.audio?.duration || 0);
+        this._sidebarLyricsView.setLyrics(parsed, pos, dur, Boolean(this.isPlaying || (this.audio && !this.audio.paused)));
+      } catch (err) {
+        console.warn('[PreviewPlayer] Sidebar lyrics error:', err);
+        if (statusEl) { statusEl.textContent = 'Could not load lyrics.'; statusEl.hidden = false; }
+      }
+    };
+
+    let lastClockAttr = -1;
+    let lastClockStamp = 0;
+
+    const getSmoothSidebarPos = (playing) => {
+      const attrMs = parseFloat(this.container?.getAttribute('data-position') || '0');
+      if (attrMs > 0) {
+        const now = performance.now();
+        if (attrMs !== lastClockAttr) {
+          lastClockAttr = attrMs;
+          lastClockStamp = now;
+        }
+        const elapsed = playing ? Math.min(0.5, (now - lastClockStamp) / 1000) : 0;
+        return attrMs / 1000 + elapsed;
+      }
+      return this.audio?.currentTime || 0;
+    };
+
+    const startSidebarTick = () => {
+      if (this._sidebarRaf) return;
+      const tick = () => {
+        const sidebar = document.getElementById('lf-right-sidebar');
+        if (!sidebar || sidebar.dataset.open !== 'true') {
+          this._sidebarRaf = null;
+          return;
+        }
+        if (sidebar.dataset.panel === 'lyrics' && this._sidebarLyricsView) {
+          const track = this.queue?.[this.currentIndex];
+          const trackKey = track ? `${track.id || track.trackId || ''}|${track.title || track.name || ''}|${track.artist || ''}` : '';
+          if (trackKey !== this._sidebarLyricsKey) {
+            void loadSidebarLyrics();
+          }
+          const playing = Boolean(this.isPlaying || (this.audio && !this.audio.paused));
+          const pos = getSmoothSidebarPos(playing);
+          const dur = parseFloat(this.container?.getAttribute('data-duration') || '0') / 1000 || (this.audio?.duration || 0);
+          this._sidebarLyricsView.update(pos, dur, playing);
+        } else if (sidebar.dataset.panel === 'queue') {
+          syncSidebarQueue();
+        }
+        this._sidebarRaf = requestAnimationFrame(tick);
+      };
+      this._sidebarRaf = requestAnimationFrame(tick);
+    };
+
+    const toggleRightSidebar = (panel) => {
+      ensureRightSidebarStyles();
+      let sidebar = document.getElementById('lf-right-sidebar');
+      if (!sidebar) {
+        sidebar = document.createElement('aside');
+        sidebar.id = 'lf-right-sidebar';
+        sidebar.innerHTML = `
+          <div class="lf-sb-panel lf-sb-lyrics-panel">
+            <div class="lf-sb-status" id="lf-sb-lyrics-status">Play a song to see lyrics</div>
+            <div id="lf-sb-lyrics-host"></div>
+          </div>
+          <div class="lf-sb-panel lf-sb-queue-panel" id="lf-sb-queue-el"></div>
+        `;
+        document.body.appendChild(sidebar);
+        this._sidebarLyricsStatus = sidebar.querySelector('#lf-sb-lyrics-status');
+
+        const host = sidebar.querySelector('#lf-sb-lyrics-host');
+        const shadow = host.attachShadow({ mode: 'open' });
+        shadow.innerHTML = `
+          <link rel="stylesheet" href="vendor/yourlyrics/src/renderer/styles/styles.css" />
+          <style>
+            :host {
+              display: block;
+              width: 100%;
+              height: 100%;
+              color-scheme: dark;
+              font-family: "SF Arabic", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+              --app-font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+              --lyrics-font-size: 23px;
+              --lyrics-font-weight: 700;
+              --lyrics-text-transform: none;
+              --lyrics-background-font-size: 0.5417em;
+              --lyrics-line-height: 1.24;
+              --lyrics-width-coefficient: 0.94;
+              --lyrics-color: #fff;
+              --lyrics-fill-bright: #fff;
+              --lyrics-lift-amount: 1;
+              --lyrics-lift: calc(0.85 + 0.45 * var(--lyrics-lift-amount));
+              --bright-mask-alpha: 0.92;
+              --dark-mask-alpha: 0.38;
+              --lyrics-scrim-brightness: 1;
+              --lyrics-scrim-saturation: 1;
+              --lyrics-line-spacing: 20px;
+              --lyrics-background-top-spacing: 12px;
+              --line-finish-duration: 250ms;
+              --titlebar-height: 0px;
+            }
+            section.lyrics {
+              position: relative !important;
+              inset: auto !important;
+              top: 0 !important;
+              left: 0 !important;
+              right: 0 !important;
+              bottom: 0 !important;
+              width: 100% !important;
+              height: 100% !important;
+              max-width: none !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              opacity: 1 !important;
+              transform: none !important;
+              pointer-events: auto !important;
+            }
+            .lyrics-mask {
+              inset: 0 !important;
+            }
+            .lyrics-track {
+              left: 24px !important;
+              width: calc(100% - 48px) !important;
+              box-sizing: border-box !important;
+            }
+            .lyrics-line[dir="rtl"] {
+              transform-origin: right center !important;
+              align-self: flex-end !important;
+              text-align: right !important;
+            }
+          </style>
+          <section class="lyrics is-empty is-line-blur-off" aria-label="Lyrics">
+            <div class="lyrics-mask">
+              <div class="lyrics-track"></div>
+            </div>
+          </section>
+        `;
+        const lyricsEl = shadow.querySelector('section.lyrics');
+        this._sidebarLyricsView = new LyricsView(lyricsEl, {
+          onSeek: (sec) => {
+            if (!Number.isFinite(sec)) return;
+            const drawerIframe = document.getElementById('player-drawer-iframe');
+            if (drawerIframe?.contentWindow) {
+              drawerIframe.contentWindow.postMessage({ action: 'seek', time: sec * 1000 }, '*');
+            }
+            if (this.audio) this.audio.currentTime = sec;
+          },
+        });
+        const queueEl = sidebar.querySelector('#lf-sb-queue-el');
+        this._sidebarQueueView = new QueueView({
+          container: queueEl,
+          onSelectTrack: (idx) => {
+            if (typeof this.playAtIndex === 'function') this.playAtIndex(idx);
+            else if (this.queue?.[idx]) this.playTrack(this.queue[idx], this.queue, idx);
+            syncSidebarQueue();
+          },
+          onRemoveTrack: (idx) => {
+            if (!Array.isArray(this.queue)) return;
+            this.queue.splice(idx, 1);
+            if (idx < this.currentIndex) this.currentIndex--;
+            syncSidebarQueue();
+          },
+          onClearQueue: () => {
+            this.queue = [];
+            this.currentIndex = 0;
+            syncSidebarQueue();
+          },
+        });
+      }
+      const isOpen = sidebar.dataset.open === 'true';
+      const currentPanel = sidebar.dataset.panel || '';
+      if (isOpen && currentPanel === panel) {
+        sidebar.dataset.open = 'false';
+        document.body.style.paddingRight = '';
+        this.lyricsBtn?.classList.remove('active');
+        this.queueBtn?.classList.remove('active');
+        return;
+      }
+      sidebar.dataset.panel = panel;
+      sidebar.dataset.open = 'true';
+      document.body.style.paddingRight = '360px';
+      this.lyricsBtn?.classList.toggle('active', panel === 'lyrics');
+      this.queueBtn?.classList.toggle('active', panel === 'queue');
+      if (panel === 'lyrics') loadSidebarLyrics();
+      else syncSidebarQueue();
+      startSidebarTick();
+    };
+
     if (this.expandBtn) {
       this.expandBtn.onclick = (e) => triggerZoomToPlayer(e);
     }
     if (this.lyricsBtn) {
-      this.lyricsBtn.onclick = (e) => triggerZoomToPlayer(e, 'lyrics');
+      this.lyricsBtn.onclick = (e) => {
+        e.stopPropagation();
+        toggleRightSidebar('lyrics');
+      };
     }
     if (this.queueBtn) {
-      this.queueBtn.onclick = (e) => triggerZoomToPlayer(e, 'queue');
+      this.queueBtn.onclick = (e) => {
+        e.stopPropagation();
+        toggleRightSidebar('queue');
+      };
     }
 
     if (this.moreBtn) {
@@ -649,7 +1030,34 @@ export class PreviewPlayer {
       };
     }
 
-    if (this.volBtn) {
+    this.volSlider = el.querySelector('#am-preview-vol-slider');
+    if (this.volBtn && this.volSlider) {
+      let volExpanded = false;
+      const setVolExpanded = (open) => {
+        volExpanded = Boolean(open);
+        this.volSlider.style.width = volExpanded ? '84px' : '0';
+        this.volSlider.style.opacity = volExpanded ? '1' : '0';
+        this.volSlider.style.pointerEvents = volExpanded ? 'auto' : 'none';
+      };
+      this.volSlider.value = String(Number.isFinite(this.audio?.volume) ? this.audio.volume : 1);
+      this.volBtn.onclick = (e) => {
+        e.stopPropagation();
+        setVolExpanded(!volExpanded);
+      };
+      this.volSlider.addEventListener('click', (e) => e.stopPropagation());
+      this.volSlider.addEventListener('input', (e) => {
+        e.stopPropagation();
+        const vol = Math.max(0, Math.min(1, parseFloat(this.volSlider.value)));
+        if (this.audio) {
+          this.audio.volume = vol;
+          this.audio.muted = vol === 0;
+        }
+        const drawerIframe = document.getElementById('player-drawer-iframe');
+        drawerIframe?.contentWindow?.postMessage({ action: 'setVolume', volume: vol }, '*');
+        const sidebarIframe = document.getElementById('lf-right-sidebar-iframe');
+        sidebarIframe?.contentWindow?.postMessage({ action: 'setVolume', volume: vol }, '*');
+      });
+    } else if (this.volBtn) {
       this.volBtn.onclick = (e) => {
         e.stopPropagation();
         this.toggleMute();
@@ -870,12 +1278,19 @@ export class PreviewPlayer {
 
     this.audio.addEventListener('playing', () => {
       this.isPlaying = true;
+      if (this._sessionPlayStartPerf === null) {
+        this._sessionPlayStartPerf = performance.now();
+      }
       this._setBuffering(false);
       this._updatePlayButton(true);
     });
 
     this.audio.addEventListener('pause', () => {
       this.isPlaying = false;
+      if (this._sessionPlayStartPerf !== null) {
+        this._sessionAccumMs += Math.max(0, performance.now() - this._sessionPlayStartPerf);
+        this._sessionPlayStartPerf = null;
+      }
       this._setBuffering(false);
       this._updatePlayButton(false);
       this._updateMediaSessionState('paused');
@@ -906,6 +1321,15 @@ export class PreviewPlayer {
 
     this.audio.addEventListener('ended', () => {
       this._setBuffering(false);
+      if (this.isRepeat) {
+        this._sessionRepeats += 1;
+        if (this._sessionPlayStartPerf !== null) {
+          this._sessionAccumMs += Math.max(0, performance.now() - this._sessionPlayStartPerf);
+          this._sessionPlayStartPerf = performance.now();
+        }
+      } else {
+        this._flushPlaySession('ended');
+      }
       this.next(true);
     });
 
@@ -971,7 +1395,7 @@ export class PreviewPlayer {
         `;
         btn.appendChild(spinner);
       }
-      spinner.style.display = 'inline-block';
+      spinner.style.display = 'inline-flex';
       if (iconEl) iconEl.style.display = 'none';
     } else {
       if (spinner) spinner.style.display = 'none';
@@ -1070,6 +1494,10 @@ export class PreviewPlayer {
   }
 
   _seekTo(positionMs) {
+    const prevMs = parseFloat(this.container?.getAttribute('data-position') || '0') || (this.audio.currentTime * 1000) || 0;
+    if (Number.isFinite(prevMs) && Number.isFinite(positionMs) && prevMs - positionMs >= 3000) {
+      this._sessionRewinds += 1;
+    }
     const drawerIframe = document.getElementById('player-drawer-iframe');
     const durMs = parseFloat(this.container?.getAttribute('data-duration') || '0');
     if (drawerIframe?.contentWindow && durMs > 0) {
@@ -1191,10 +1619,51 @@ export class PreviewPlayer {
     }
   }
 
+  _flushPlaySession(reason = 'switch') {
+    if (this._sessionPlayStartPerf !== null) {
+      this._sessionAccumMs += Math.max(0, performance.now() - this._sessionPlayStartPerf);
+      this._sessionPlayStartPerf = null;
+    }
+    if (!this._sessionTrack || this._sessionFinalized) return;
+    if (this._sessionAccumMs < 500 && reason !== 'ended') return;
+    this._sessionFinalized = true;
+    const t = this._sessionTrack;
+    const durMs = parseFloat(this.container?.getAttribute('data-duration') || '0') || t.durationMs || (this.audio.duration * 1000) || 0;
+    const vol = this.isMuted ? 0 : (Number.isFinite(this.audio?.volume) ? this.audio.volume : 1);
+    const ev = recordPlaySession({
+      id: t.id || t.trackId || t.amTrackId,
+      aId: t.artistId || null,
+      artist: t.artist || t.artistName || '',
+      title: t.title || t.name || '',
+      genres: t.genres || [],
+      releaseYear: t.year || null,
+      recordLabel: t.recordLabel || '',
+      dur: durMs,
+      played: Math.round(this._sessionAccumMs),
+      rw: this._sessionRewinds,
+      rpt: this._sessionRepeats,
+      src: t._source || 'direct',
+      shelf: t._shelf || null,
+      vol,
+      foc: typeof document !== 'undefined' ? (document.visibilityState === 'visible' ? 1 : 0) : 1
+    });
+    if (ev && typeof window !== 'undefined' && typeof window.__lyricsflowRecordSessionTrack === 'function') {
+      window.__lyricsflowRecordSessionTrack(t, ev);
+    }
+  }
+
   loadCurrentTrack(autoPlay = true) {
     if (!this.queue || this.queue.length === 0) return;
     const track = this.queue[this.currentIndex];
     if (!track) return;
+
+    this._flushPlaySession('switch');
+    this._sessionTrack = track;
+    this._sessionPlayStartPerf = autoPlay ? performance.now() : null;
+    this._sessionAccumMs = 0;
+    this._sessionRewinds = 0;
+    this._sessionRepeats = 0;
+    this._sessionFinalized = false;
 
     if (!this.container) this._initDOM();
 
@@ -1274,6 +1743,9 @@ export class PreviewPlayer {
   }
 
   play() {
+    if (this._sessionPlayStartPerf === null) {
+      this._sessionPlayStartPerf = performance.now();
+    }
     const drawerIframe = document.getElementById('player-drawer-iframe');
     if (drawerIframe?.contentWindow) {
       drawerIframe.contentWindow.postMessage({ action: 'play' }, '*');
@@ -1284,6 +1756,10 @@ export class PreviewPlayer {
   }
 
   pause() {
+    if (this._sessionPlayStartPerf !== null) {
+      this._sessionAccumMs += Math.max(0, performance.now() - this._sessionPlayStartPerf);
+      this._sessionPlayStartPerf = null;
+    }
     const drawerIframe = document.getElementById('player-drawer-iframe');
     if (drawerIframe?.contentWindow) {
       drawerIframe.contentWindow.postMessage({ action: 'pause' }, '*');
@@ -1353,6 +1829,7 @@ export class PreviewPlayer {
   }
 
   close() {
+    this._flushPlaySession('close');
     this.pause();
     this.audio.src = '';
     if (this.container) {

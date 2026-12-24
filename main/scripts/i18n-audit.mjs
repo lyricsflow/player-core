@@ -29,6 +29,7 @@ const args = process.argv.slice(2);
 let scope = 'all'; // 'main' | 'vendor' | 'all'
 let jsonOut = null;
 let mdOut = null;
+let strictMode = false;
 
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === '--scope' && args[i + 1]) {
@@ -37,6 +38,8 @@ for (let i = 0; i < args.length; i += 1) {
     jsonOut = args[++i];
   } else if (args[i] === '--md' && args[i + 1]) {
     mdOut = args[++i];
+  } else if (args[i] === '--strict' || args[i] === '--check') {
+    strictMode = true;
   }
 }
 
@@ -82,13 +85,23 @@ function isLikelyHumanText(str) {
   const letters = cleaned.match(/[A-Za-z\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/g);
   if (!letters || letters.length < 2) return false;
 
-  // Exclude URLs, paths, MIME types, CSS selectors, code identifiers, hex/SVG
+  // Exclude URLs, paths, MIME types, CSS selectors/blocks, code snippets, hex/SVG
   if (/^(https?:\/\/|\/|\.\/|\.\.\/|#|data:|blob:|mailto:|rgba?\(|var\(--)/i.test(cleaned)) return false;
   if (/^[a-z0-9_./:-]+$/i.test(cleaned) && (cleaned.includes('/') || cleaned.includes('_') || cleaned.includes(':'))) return false;
   if (/^[A-Z0-9_]+$/.test(cleaned) && cleaned.includes('_')) return false;
   if (/^[a-z]+([A-Z][a-z0-9]+)+$/.test(cleaned)) return false; // camelCase identifier
   if (/^[a-z]+(-[a-z0-9]+)+$/.test(cleaned) && cleaned.split('-').length >= 2 && !/^(up-next|sign-in|log-in|log-out|add-to)$/i.test(cleaned)) return false; // kebab-case CSS class
   if (/^[\d\s.,:%+\-×x/()[\]{}|•·—–…!@#$^&*=<>?~`]+$/.test(cleaned)) return false;
+  // Reject CSS rules, properties, gradients, keyframes, inline styles
+  if (/[{}].*:.*;|@media\b|@keyframes\b|var\(--|linear-gradient\(|radial-gradient\(|cubic-bezier\(|translate3d\(|calc\(|!important\b/i.test(cleaned)) return false;
+  if (/^[.#][a-zA-Z_-][\w-]*(\s+[.#a-zA-Z_>~+:,[\]="\s-]+)?$/.test(cleaned)) return false;
+  if (/\b(?:px|rem|em|vh|vw|deg|ms)\s*;/.test(cleaned)) return false;
+  // Reject JS code expressions, SVG path data, MIME/codec strings, HTTP headers
+  if (/=>|\bfunction\s*\(|===|!==|&&|\|\||^\s*M\s*-?\d/.test(cleaned)) return false;
+  if (/^(?:audio|video|image|text|application)\/[a-z0-9.+-]+/i.test(cleaned)) return false;
+  if (/^(?:Content-Type|Authorization|Accept|Bearer\b|Cache-Control|X-)/i.test(cleaned)) return false;
+  // Reject common single-word technical/DOM tokens (all lowercase)
+  if (/^(?:click|change|input|keydown|keyup|mousedown|mouseup|pointerdown|pointerup|focus|blur|scroll|resize|load|error|abort|ended|play|pause|playing|waiting|timeupdate|loadedmetadata|canplay|none|auto|block|flex|grid|inline|hidden|visible|active|open|closed|true|false|null|undefined|string|number|boolean|object|function|utf-?8|anonymous|lazy|eager|button|submit|reset|text|range|checkbox|radio|canvas|video|audio|iframe|script|style|div|span|img|svg|path|get|post|put|delete|patch|head|options|cors|same-origin|no-referrer|default|inherit|initial|unset|ltr|rtl|dark|light|system)$/i.test(cleaned)) return false;
 
   return true;
 }
@@ -216,16 +229,35 @@ function scanJsFile(filePath, rootLabel) {
     });
   };
 
-  // Pattern A: DOM text/attr assignments like .textContent = '...', .title = "...", .placeholder = `...`
-  const domAssignRe = /\.(textContent|innerText|placeholder|title)\s*=\s*(['"`])((?:\\.|(?!\2)[^\\])*?)\2/g;
+  // Helper: ignore lines that are clearly non-UI (logging, errors, selectors, storage, imports, style injection)
+  const getLineAt = (index) => {
+    const start = masked.lastIndexOf('\n', index - 1) + 1;
+    const endIdx = masked.indexOf('\n', index);
+    return masked.slice(start, endIdx === -1 ? masked.length : endIdx);
+  };
+  const isNonUiLine = (line) =>
+    /\b(console\.(log|warn|error|info|debug)|throw\s+new\s+Error|import\s+|from\s+['"]|querySelector|getElementById|getElementsBy|addEventListener|removeEventListener|localStorage|sessionStorage|classList\.|style\.|createElement|dataset\.|RegExp)\b/.test(line);
+
+  // Pattern A: DOM text/attr assignments like .textContent = '...', .title = "...", .placeholder = `...`, createTextNode('...')
+  const domAssignRe = /\.(textContent|innerText|placeholder|title|ariaLabel|alt|label)\s*=\s*(['"`])((?:\\.|(?!\2)[^\\])*?)\2/g;
   let m;
   while ((m = domAssignRe.exec(masked)) !== null) {
     const val = m[3];
     if (/\bt\s*\(/.test(val)) continue;
+    // Skip injected <style> element CSS assignments (e.g. style.textContent = '.foo { ... }')
+    const line = getLineAt(m.index);
+    if (m[1] === 'textContent' && /\bstyle\w*\s*\.textContent\b/i.test(line)) continue;
     addFinding(m.index, `js-dom:.${m[1]}`, val);
   }
 
-  // Pattern B: setAttribute('title'|'placeholder'|'aria-label', '...')
+  const createTextNodeRe = /\.createTextNode\(\s*(['"`])((?:\\.|(?!\1)[^\\])*?)\1\s*\)/g;
+  while ((m = createTextNodeRe.exec(masked)) !== null) {
+    const val = m[2];
+    if (/\bt\s*\(/.test(val)) continue;
+    addFinding(m.index, 'js-dom:createTextNode', val);
+  }
+
+  // Pattern B: setAttribute('title'|'placeholder'|'aria-label'|'alt', '...')
   const setAttrRe = /\.setAttribute\(\s*['"](title|placeholder|aria-label|alt)['"]\s*,\s*(['"`])((?:\\.|(?!\2)[^\\])*?)\2\s*\)/g;
   while ((m = setAttrRe.exec(masked)) !== null) {
     const val = m[3];
@@ -241,18 +273,90 @@ function scanJsFile(filePath, rootLabel) {
     addFinding(m.index, `js-dialog:${m[1]}`, val);
   }
 
+  // Mask embedded <style> and <script> blocks inside JS HTML templates so CSS/JS inside templates isn't flagged
+  const maskedHtml = masked.replace(
+    /<style\b[^>]*>[\s\S]*?<\/style>|<script\b[^>]*>[\s\S]*?<\/script>/gi,
+    (blk) => blk.replace(/[^\n]/g, ' ')
+  );
+
   // Pattern D: Hardcoded visible text inside HTML template literals (>Text<)
   const htmlChunkRe = />([^<>${}`\n][^<>{}`\n]*)</g;
-  while ((m = htmlChunkRe.exec(masked)) !== null) {
+  while ((m = htmlChunkRe.exec(maskedHtml)) !== null) {
     const val = m[1].trim();
     if (!val) continue;
     // Ignore obvious JS comparison operators like `a > b < c`
-    const before = masked.slice(Math.max(0, m.index - 40), m.index);
+    const before = maskedHtml.slice(Math.max(0, m.index - 40), m.index);
     if (!/<[a-zA-Z][^>]*$/.test(before)) continue;
     addFinding(m.index, 'js-template-html', val);
   }
 
+  // Pattern D2: Hardcoded user-facing HTML attributes inside JS template literals (placeholder, title, aria-label, alt)
+  const tplTagRe = /<([a-zA-Z][a-zA-Z0-9-]*)(\s+[^>]*?)>/g;
+  while ((m = tplTagRe.exec(maskedHtml)) !== null) {
+    const tagName = m[1].toLowerCase();
+    const attrs = m[2] || '';
+    if (tagName === 'meta' || tagName === 'link' || tagName === 'script' || tagName === 'style' || tagName === 'svg' || tagName === 'path') continue;
+    for (const attrName of ['placeholder', 'title', 'aria-label', 'alt']) {
+      const attrRe = new RegExp(`\\b${attrName}\\s*=\\s*"([^"]*)"`, 'i');
+      const am = attrs.match(attrRe);
+      if (!am) continue;
+      const val = am[1].trim();
+      if (!val || /\bt\s*\(/.test(val)) continue;
+      if (new RegExp(`\\bdata-i18n-${attrName}\\s*=`, 'i').test(attrs)) continue;
+      addFinding(m.index, `js-template-attr:${attrName}`, val);
+    }
+  }
+
+  // Pattern E: Hardcoded UI text in frontend object properties
+  const objPropRe = /\b(eyebrow|title|subtitle|sub|label|desc|description|message|heading|header|badge|tag|reason|cta|buttonText|emptyText|emptyTitle|emptyDesc|confirmText|cancelText|okText|actionLabel|placeholder|tooltip|text|caption|hint|summary)\s*:\s*(['"`])((?:\\.|(?!\2)[^\\])*?)\2/g;
+  while ((m = objPropRe.exec(masked)) !== null) {
+    const val = m[3];
+    if (/\bt\s*\(/.test(val)) continue;
+    const line = getLineAt(m.index);
+    if (isNonUiLine(line)) continue;
+    if (/^\s*\{?\s*[a-zA-Z0-9_.]+\s*:\s*t\s*\(/.test(line)) continue;
+    addFinding(m.index, `js-obj-prop:${m[1]}`, val);
+  }
+
+  // Pattern F: Hardcoded UI strings in return / ternary / fallback expressions
+  const exprStrRe = /(?:(\breturn)\s+|(\?|:|\|\||\?\?)\s*)(['"`])((?:\\.|(?!\3)[^\\])*?)\3/g;
+  while ((m = exprStrRe.exec(masked)) !== null) {
+    const op = m[1] || m[2];
+    const val = m[4];
+    if (/\bt\s*\(/.test(val)) continue;
+    // Skip `t('key') || 'Fallback'` since that key is already i18n-wired
+    const before = masked.slice(Math.max(0, m.index - 45), m.index);
+    if ((op === '||' || op === '??') && /\bt\s*\([^)]*\)\s*$/.test(before)) continue;
+    // Skip object key colons like `key: 'value'` (handled by Pattern E)
+    if (op === ':' && /[a-zA-Z0-9_'"\]]\s*$/.test(before) && !/\?[^:\n]*$/.test(before)) continue;
+    const line = getLineAt(m.index);
+    if (isNonUiLine(line)) continue;
+    // Require space or sentence punctuation for expression strings to avoid single-word code tokens
+    if (!/\s/.test(val) && !/^[A-Z][a-z]{3,}[.!?…]?$/.test(val)) continue;
+    addFinding(m.index, `js-expr:${op}`, val);
+  }
+
+  // Pattern G: Assignments to UI-named variables (reason = '...', stationName = `...`, etc.)
+  const varAssignRe = /\b(reason|label|title|subtitle|badge|eyebrow|status|stationName|displayTitle|heading|message|emptyMsg)\s*=\s*(['"`])((?:\\.|(?!\2)[^\\])*?)\2/g;
+  while ((m = varAssignRe.exec(masked)) !== null) {
+    const val = m[3];
+    if (/\bt\s*\(/.test(val)) continue;
+    const line = getLineAt(m.index);
+    if (isNonUiLine(line)) continue;
+    addFinding(m.index, `js-var:${m[1]}`, val);
+  }
+
   return findings;
+}
+
+function parseTranslationsObject(src) {
+  const match = src.match(/const\s+TRANSLATIONS\s*=\s*(\{[\s\S]*?\r?\n\});/);
+  if (!match) return null;
+  try {
+    return new Function(`return (${match[1]});`)();
+  } catch {
+    return null;
+  }
 }
 
 function auditI18nDictionary() {
@@ -269,45 +373,50 @@ function auditI18nDictionary() {
     langCodes.push(lm[1]);
   }
 
-  // Extract keys per language block in TRANSLATIONS = { 'en-US': { ... }, 'ar': { ... } }
+  // Parse TRANSLATIONS object so we can inspect both keys and actual string values
+  const parsedTranslations = parseTranslationsObject(src);
+  const valuesByLang = {};
   const keysByLang = {};
-  for (let i = 0; i < langCodes.length; i += 1) {
-    const code = langCodes[i];
-    const startPattern = new RegExp(`['"]${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]\\s*:\\s*\\{`);
-    const startMatch = startPattern.exec(src);
-    if (!startMatch) {
-      keysByLang[code] = new Set();
-      continue;
+
+  if (parsedTranslations) {
+    for (const code of langCodes) {
+      const dict = parsedTranslations[code] && typeof parsedTranslations[code] === 'object'
+        ? parsedTranslations[code]
+        : {};
+      valuesByLang[code] = dict;
+      keysByLang[code] = new Set(Object.keys(dict));
     }
-    // Walk braces to find matching closing brace
-    let idx = startMatch.index + startMatch[0].length;
-    let depth = 1;
-    while (idx < src.length && depth > 0) {
-      const ch = src[idx];
-      if (ch === '{') depth += 1;
-      else if (ch === '}') depth -= 1;
-      idx += 1;
+  } else {
+    // Fallback regex parser if TRANSLATIONS cannot be evaluated
+    for (const code of langCodes) {
+      const startPattern = new RegExp(`['"]${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"]\\s*:\\s*\\{`);
+      const startMatch = startPattern.exec(src);
+      if (!startMatch) {
+        valuesByLang[code] = {};
+        keysByLang[code] = new Set();
+        continue;
+      }
+      let idx = startMatch.index + startMatch[0].length;
+      let depth = 1;
+      while (idx < src.length && depth > 0) {
+        const ch = src[idx];
+        if (ch === '{') depth += 1;
+        else if (ch === '}') depth -= 1;
+        idx += 1;
+      }
+      const block = src.slice(startMatch.index + startMatch[0].length, idx - 1);
+      const dict = {};
+      const keyValRe = /^\s*([a-zA-Z0-9_]+)\s*:\s*(['"`])((?:\\.|(?!\2)[^\\])*?)\2/gm;
+      let km;
+      while ((km = keyValRe.exec(block)) !== null) {
+        dict[km[1]] = km[3];
+      }
+      valuesByLang[code] = dict;
+      keysByLang[code] = new Set(Object.keys(dict));
     }
-    const block = src.slice(startMatch.index + startMatch[0].length, idx - 1);
-    const keySet = new Set();
-    const keyRe = /^\s*([a-zA-Z0-9_]+)\s*:/gm;
-    let km;
-    while ((km = keyRe.exec(block)) !== null) {
-      keySet.add(km[1]);
-    }
-    keysByLang[code] = keySet;
   }
 
-  const baseKeys = keysByLang['en-US'] || new Set();
-  const missingByLang = {};
-  for (const code of langCodes) {
-    if (code === 'en-US') continue;
-    const langSet = keysByLang[code] || new Set();
-    const missing = [...baseKeys].filter((k) => !langSet.has(k));
-    missingByLang[code] = missing;
-  }
-
-  // Find which keys from en-US are actually referenced in main/ and vendor/
+  // Find which keys are actually referenced in main/ and vendor/
   const usedKeys = new Set();
   const allFiles = [
     ...walkFiles(MAIN_ROOT, new Set(['.html', '.js'])),
@@ -322,13 +431,54 @@ function auditI18nDictionary() {
     }
   }
 
+  // Master key set = union of all keys across all languages + all referenced keys
+  const allKeys = new Set(usedKeys);
+  for (const code of langCodes) {
+    for (const k of (keysByLang[code] || [])) {
+      allKeys.add(k);
+    }
+  }
+
+  const baseKeys = keysByLang['en-US'] || new Set();
+  const missingByLang = {};
+  const emptyByLang = {};
+  const withoutTextByLang = {};
+  const coverageByLang = {};
+
+  for (const code of langCodes) {
+    const dict = valuesByLang[code] || {};
+    const langSet = keysByLang[code] || new Set();
+    const missing = [...allKeys].filter((k) => !langSet.has(k));
+    const empty = [...langSet].filter((k) => typeof dict[k] !== 'string' || dict[k].trim() === '');
+    const withoutText = [...new Set([...missing, ...empty])];
+    const total = allKeys.size;
+    const translated = Math.max(0, total - withoutText.length);
+    const pct = total > 0 ? Math.round((translated / total) * 1000) / 10 : 100;
+
+    missingByLang[code] = missing;
+    emptyByLang[code] = empty;
+    withoutTextByLang[code] = withoutText;
+    coverageByLang[code] = {
+      total,
+      translated,
+      missing: missing.length,
+      empty: empty.length,
+      withoutText: withoutText.length,
+      percent: pct,
+    };
+  }
+
   const missingInBase = [...usedKeys].filter((k) => !baseKeys.has(k));
-  const unusedKeys = [...baseKeys].filter((k) => !usedKeys.has(k));
+  const unusedKeys = [...allKeys].filter((k) => !usedKeys.has(k));
 
   return {
     languages: langCodes,
+    totalMasterKeys: allKeys.size,
     baseKeyCount: baseKeys.size,
     missingByLang,
+    emptyByLang,
+    withoutTextByLang,
+    coverageByLang,
     missingInBase,
     unusedKeys,
   };
@@ -367,12 +517,33 @@ function buildMarkdownReport(findings, dictAudit) {
 
   lines.push('## Language Coverage in `main/js/i18n.js`');
   lines.push('');
-  lines.push('| Language | Missing Keys |');
-  lines.push('| --- | ---: |');
-  for (const [lang, missing] of Object.entries(dictAudit.missingByLang || {})) {
-    lines.push(`| \`${lang}\` | ${missing.length} |`);
+  lines.push('| Language | Missing Keys | Empty/No-Text Keys | Total Without Text | Coverage |');
+  lines.push('| --- | ---: | ---: | ---: | ---: |');
+  for (const lang of (dictAudit.languages || [])) {
+    const cov = dictAudit.coverageByLang?.[lang];
+    if (!cov) continue;
+    lines.push(`| \`${lang}\` | ${cov.missing} | ${cov.empty} | ${cov.withoutText} | ${cov.percent}% (${cov.translated}/${cov.total}) |`);
   }
   lines.push('');
+
+  const langsWithGaps = (dictAudit.languages || []).filter((lang) => (dictAudit.withoutTextByLang?.[lang]?.length || 0) > 0);
+  if (langsWithGaps.length) {
+    lines.push('## Strings Without Text Per Language');
+    lines.push('');
+    for (const lang of langsWithGaps) {
+      const missing = dictAudit.missingByLang?.[lang] || [];
+      const empty = dictAudit.emptyByLang?.[lang] || [];
+      lines.push(`### \`${lang}\` (${missing.length} missing, ${empty.length} empty)`);
+      lines.push('');
+      for (const k of missing) {
+        lines.push(`- [ ] \`${k}\` *(missing key)*`);
+      }
+      for (const k of empty) {
+        lines.push(`- [ ] \`${k}\` *(empty/blank value)*`);
+      }
+      lines.push('');
+    }
+  }
 
   if (dictAudit.missingInBase?.length) {
     lines.push('## Referenced Keys Missing from `en-US`');
@@ -430,13 +601,18 @@ function main() {
   console.log(` Scope: ${scope}`);
   console.log(` Files scanned: ${targets.length}`);
   console.log(` Hardcoded UI text findings: ${findings.length}`);
+  console.log(` Master key count (all langs + referenced): ${dictAudit.totalMasterKeys ?? 0}`);
   console.log(` Base en-US keys in main/js/i18n.js: ${dictAudit.baseKeyCount ?? 0}`);
 
-  if (dictAudit.missingByLang) {
-    console.log('\n--- Missing Keys Per Language (vs en-US) ---');
-    for (const [lang, missing] of Object.entries(dictAudit.missingByLang)) {
-      const sample = missing.slice(0, 5).join(', ');
-      console.log(`  ${lang.padEnd(8)} : ${String(missing.length).padStart(4)} missing${sample ? ` (e.g. ${sample})` : ''}`);
+  if (dictAudit.coverageByLang) {
+    console.log('\n--- Strings Without Text Per Language (All Languages) ---');
+    for (const lang of (dictAudit.languages || [])) {
+      const cov = dictAudit.coverageByLang[lang];
+      const noText = dictAudit.withoutTextByLang?.[lang] || [];
+      const sample = noText.slice(0, 5).join(', ');
+      console.log(
+        `  ${lang.padEnd(8)} : ${String(cov.missing).padStart(4)} missing, ${String(cov.empty).padStart(3)} empty | ${String(cov.percent).padStart(5)}% (${cov.translated}/${cov.total})${sample ? ` (e.g. ${sample})` : ''}`
+      );
     }
   }
 
@@ -470,6 +646,14 @@ function main() {
   }
 
   console.log('');
+
+  if (strictMode) {
+    const totalWithoutText = Object.values(dictAudit.withoutTextByLang || {}).reduce((acc, arr) => acc + arr.length, 0);
+    if (totalWithoutText > 0) {
+      console.error(`[strict] Failing: ${totalWithoutText} missing/empty translation entries detected across languages.`);
+      process.exitCode = 1;
+    }
+  }
 }
 
 main();

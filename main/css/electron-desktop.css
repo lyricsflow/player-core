@@ -50,15 +50,63 @@ body.player-drawer-open .electron-drag-bar,
   -webkit-app-region: no-drag;
 }
 
-/* Windows macOS Traffic Lights with Solarium Liquid Glass Border & Elastic Stretch */
+/* Unified macOS Traffic Lights (fixed so they stay visible in iOS mode when the sidebar hides) */
+.electron-top-drag-strip {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 38px;
+  z-index: 2499;
+  -webkit-app-region: drag;
+  pointer-events: auto;
+}
+
+@media (max-width: 900px) {
+  html.is-electron .electron-top-drag-strip {
+    display: block;
+  }
+
+  html.is-electron body.player-drawer-open .electron-top-drag-strip,
+  html.is-electron body:has(#player-drawer.open) .electron-top-drag-strip {
+    display: none;
+  }
+}
+
 .electron-window-controls {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2500;
   display: flex;
   align-items: center;
   gap: 8px;
+  padding: 19px 18px 18px 19px;
   -webkit-app-region: no-drag;
   -webkit-user-select: none;
   user-select: none;
   overflow: visible;
+}
+
+html.is-electron[data-device-view="ios"] body:not(.is-window-flush) .electron-window-controls {
+  padding: 24px 18px 18px 30px;
+}
+
+@media (max-width: 900px) {
+  html.is-electron .am-mobile-header {
+    padding-left: 88px;
+  }
+}
+
+html.is-electron[data-device-view="ios"] .am-mobile-header {
+  padding-left: 98px;
+}
+
+html.is-electron body.player-drawer-open .electron-window-controls,
+html.is-electron body:has(#player-drawer.open) .electron-window-controls,
+html.is-electron body.is-window-fullscreen .electron-window-controls {
+  display: none;
 }
 
 .electron-window-control {
@@ -145,14 +193,48 @@ body.player-drawer-open .electron-drag-bar,
   -webkit-app-region: no-drag;
 }
 
-/* ── Mica & Frosted Background for index.html (Opaque base prevents desktop/background app bleed) ── */
-body.is-electron,
-.is-electron body {
-  background: #0d0d11 !important;
+/* ── Forced Window Roundness (ported from yourLyrics) ── */
+html.is-electron {
+  --window-radius: 22px;
+  background: transparent !important;
+}
+
+html.is-electron[data-device-view="ios"] {
+  --window-radius: min(12vw, 48px);
+}
+
+html.is-electron body.is-window-flush,
+html.is-electron body.is-window-maximized,
+html.is-electron body.is-window-fullscreen {
+  --window-radius: 0px;
+}
+
+html.is-electron body {
+  background: transparent !important;
+}
+
+html.is-electron body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--window-radius);
+  background: #0d0d11;
+  pointer-events: none;
 }
 
 .is-electron .am-layout {
   background: radial-gradient(circle at 50% 0%, rgba(55, 42, 65, 0.42) 0%, rgba(13, 13, 17, 0.98) 75%) fixed !important;
+  clip-path: inset(0 round var(--window-radius));
+}
+
+.is-electron .player-drawer,
+.is-electron .prep-overlay {
+  clip-path: inset(0 round var(--window-radius));
+}
+
+.is-electron .player-drawer {
+  background: transparent !important;
 }
 
 .is-electron .am-sidebar {

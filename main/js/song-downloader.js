@@ -103,9 +103,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (settingsToggle && settingsBody) {
     settingsToggle.addEventListener('click', () => {
-      const isClosed = settingsBody.style.display === 'none' || !settingsBody.style.display;
-      settingsBody.style.display = isClosed ? 'flex' : 'none';
-      if (settingsArrow) settingsArrow.style.transform = isClosed ? 'rotate(180deg)' : 'rotate(0deg)';
+      const isOpen = settingsBody.classList.toggle('is-open');
+      settingsToggle.setAttribute('aria-expanded', String(isOpen));
+      if (settingsArrow) settingsArrow.style.transform = isOpen ? 'rotate(180deg)' : 'rotate(0deg)';
     });
   }
 
@@ -207,10 +207,33 @@ document.addEventListener('DOMContentLoaded', () => {
 
     setStatus(`Preparing download: ${cleanName} (${codec.toUpperCase()})...`);
 
-    // 1. Trigger audio stream / download from server
+    // 1. Trigger audio stream / download from server with pre-flight error check
     let audioUrl = `${API_BASE}/download?song=${encodeURIComponent(trackId)}&codec=${codec}&l=${getCurrentLang()}`;
     if (websupport) {
       audioUrl += '&websupport=true';
+    }
+    if (optEmbedTtml && optEmbedTtml.checked) {
+      audioUrl += '&embedLyrics=true';
+    }
+
+    try {
+      const probe = await fetch(audioUrl, { method: 'HEAD' });
+      if (!probe.ok) {
+        let errMsg = `Download failed (${probe.status}) for ${cleanName}`;
+        try {
+          const errRes = await fetch(audioUrl);
+          const errJson = await errRes.json();
+          if (errJson?.error) errMsg = errJson.error;
+        } catch (_) { }
+        setStatus(errMsg, true);
+        return;
+      }
+      const engine = probe.headers.get('X-Audio-Engine');
+      if (engine) {
+        setStatus(`Downloading ${cleanName} (${codec.toUpperCase()} via ${engine})...`);
+      }
+    } catch (probeErr) {
+      console.warn('[Downloader] Pre-flight check skipped, proceeding with direct download:', probeErr);
     }
 
     triggerDownload(audioUrl, `${filenameBase}.${ext}`);
@@ -230,7 +253,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // 3. Animated artwork download if requested
     if (optAnimatedArt && optAnimatedArt.checked) {
       try {
-        const animRes = await fetch(`${API_BASE}/animated-art?song=${encodeURIComponent(trackId)}`);
+        const animRes = await fetch(`${API_BASE}/animatedart?song=${encodeURIComponent(trackId)}`);
         if (animRes.ok) {
           const animData = await animRes.json();
           const videoUrl = animData.videoUrl || animData.hlsUrl;
@@ -262,23 +285,21 @@ document.addEventListener('DOMContentLoaded', () => {
     const safeReleaseYear = escapeHTML(releaseYear);
 
     targetViewEl.innerHTML = `
-      <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 18px; padding: 22px; margin-top: 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.4);">
-        <!-- Album Header -->
-        <div style="display: flex; gap: 20px; align-items: center; margin-bottom: 20px;">
-          <img src="${artUrl}" style="width: 100px; height: 100px; border-radius: 14px; object-fit: cover; box-shadow: 0 6px 18px rgba(0,0,0,0.5); flex-shrink: 0;" onerror="this.src='favicon.svg';">
-          <div style="flex: 1; min-width: 0;">
-            <div style="font-size: 0.8rem; font-weight: 600; color: #fc576b; text-transform: uppercase; letter-spacing: 0.04em;">Album &bull; ${safeReleaseYear}</div>
-            <h2 style="font-size: 1.35rem; font-weight: 750; color: #fff; margin: 4px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${safeTitle}</h2>
-            <div style="font-size: 0.9rem; color: #a0a0a6;">${safeArtist} &bull; ${tracks.length} Songs</div>
+      <div class="lf-dl-album-card">
+        <div class="lf-dl-album-header">
+          <img src="${artUrl}" class="lf-dl-album-art" onerror="this.src='favicon.svg';" alt="${safeTitle}">
+          <div class="lf-dl-album-meta">
+            <div class="lf-dl-album-eyebrow">Album${safeReleaseYear ? ` &bull; ${safeReleaseYear}` : ''}</div>
+            <h2 class="lf-dl-album-title">${safeTitle}</h2>
+            <div class="lf-dl-album-sub">${safeArtist} &bull; ${tracks.length} Songs</div>
           </div>
-          <button id="dl-album-all-btn" style="padding: 10px 18px; border-radius: 12px; background: linear-gradient(135deg, #fc576b 0%, #ff6b8b 100%); color: #fff; font-weight: 600; border: none; cursor: pointer; display: flex; align-items: center; gap: 7px; flex-shrink: 0; box-shadow: 0 4px 15px rgba(252,87,107,0.35);">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+          <button type="button" id="dl-album-all-btn" class="lf-dl-btn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
             <span>Download Full Album</span>
           </button>
         </div>
 
-        <!-- Tracklist -->
-        <div style="border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px; display: flex; flex-direction: column; gap: 6px;">
+        <div class="lf-dl-tracklist">
           ${tracks.map((tItem, idx) => {
       const tAttr = tItem.attributes || {};
       const tName = tAttr.name || `Track ${idx + 1}`;
@@ -290,18 +311,18 @@ document.addEventListener('DOMContentLoaded', () => {
       const safeTDur = escapeHTML(tDurStr);
 
       return `
-              <div class="dl-album-track-row" data-id="${tId}" style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-radius: 10px; background: rgba(255,255,255,0.02); transition: background 0.15s ease;">
-                <div style="display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0;">
-                  <span style="font-size: 0.85rem; color: #8e8e93; font-weight: 600; width: 20px; text-align: right;">${idx + 1}</span>
-                  <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                    <div style="font-size: 0.92rem; font-weight: 600; color: #fff;">${safeTName}</div>
-                    <div style="font-size: 0.78rem; color: #8e8e93;">${safeTArtist}</div>
+              <div class="dl-album-track-row" data-id="${tId}">
+                <div class="lf-dl-track-left">
+                  <span class="lf-dl-track-num">${idx + 1}</span>
+                  <div class="lf-dl-track-info">
+                    <div class="lf-dl-track-name">${safeTName}</div>
+                    <div class="lf-dl-track-artist">${safeTArtist}</div>
                   </div>
                 </div>
-                <div style="display: flex; align-items: center; gap: 12px; flex-shrink: 0;">
-                  <span style="font-size: 0.8rem; color: #8e8e93;">${safeTDur}</span>
-                  <button class="dl-single-track-btn" data-id="${tId}" data-title="${safeTName}" data-artist="${safeTArtist}" style="width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,0.08); border: none; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center;" title="Download this track">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+                <div class="lf-dl-track-right">
+                  <span class="lf-dl-track-dur">${safeTDur}</span>
+                  <button type="button" class="dl-single-track-btn lf-dl-track-btn" data-id="${tId}" data-title="${safeTName}" data-artist="${safeTArtist}" title="Download this track">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
                   </button>
                 </div>
               </div>
@@ -432,15 +453,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const safeArtist = escapeHTML(artist);
 
         return `
-          <div class="dl-search-item" data-id="${item.id}" data-type="${isAlbum ? 'album' : 'song'}" style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; border-bottom: 1px solid rgba(255,255,255,0.06); transition: background 0.15s ease;">
-            <img src="${art}" style="width: 44px; height: 44px; border-radius: 8px; object-fit: cover; flex-shrink: 0;" onerror="this.src='favicon.svg';">
-            <div style="flex: 1; min-width: 0;">
-              <div style="font-size: 0.92rem; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                ${isAlbum ? '💿 ' : '🎵 '}${safeTitle}
-              </div>
-              <div style="font-size: 0.78rem; color: #8e8e93;">${isAlbum ? 'Album' : 'Song'} &bull; ${safeArtist}</div>
+          <div class="dl-search-item" data-id="${item.id}" data-type="${isAlbum ? 'album' : 'song'}" data-title="${safeTitle}" data-artist="${safeArtist}">
+            <img src="${art}" class="dl-search-item-art" onerror="this.src='favicon.svg';" alt="${safeTitle}">
+            <div class="dl-search-item-meta">
+              <div class="dl-search-item-title">${safeTitle}</div>
+              <div class="dl-search-item-sub">${isAlbum ? 'Album' : 'Song'} &bull; ${safeArtist}</div>
             </div>
-            <button style="padding: 6px 14px; border-radius: 8px; background: rgba(255,255,255,0.08); border: none; color: #fff; font-size: 0.8rem; font-weight: 600;">
+            <button type="button" class="lf-dl-item-btn">
               ${isAlbum ? 'Open Album' : 'Download'}
             </button>
           </div>
@@ -453,11 +472,10 @@ document.addEventListener('DOMContentLoaded', () => {
           const itemType = el.dataset.type;
           searchResultsEl.classList.add('hidden');
           if (itemType === 'album') {
-            inputEl.value = `https://trylyricsflow.com//album/${itemId}`;
+            inputEl.value = `https://trylyricsflow.com/album/${itemId}`;
             processDownload();
           } else {
-            const trkTitle = el.querySelector('div[style*="font-weight: 600"]').textContent.replace('🎵 ', '').trim();
-            downloadSingleTrack(itemId, trkTitle, '', '');
+            downloadSingleTrack(itemId, el.dataset.title || '', el.dataset.artist || '', '');
           }
         });
       });

@@ -1,27 +1,4 @@
-import dybg from 'https://nurislamaibekuly.github.io/dybg/dybg.js';
-
-const PULSE_GAIN_DEFAULT = 0.35;
-let pulseGain = PULSE_GAIN_DEFAULT;
-try {
-  const override = parseFloat(localStorage.getItem('lyricsflowPulseGain'));
-  if (override >= 0 && Number.isFinite(override)) pulseGain = override;
-} catch (e) {}
-
-const VOLUME_TAU = 0.05;
-const VOLUME_MAX_DT = 0.1;
-let backdropVolume = 0;
-let volumeClock = -1;
-
-let _dybg = null;
-let _standbyDybg = null;
-let _standbyImg = null;
-let _videoUpdateTimer = null;
-
-// Hidden canvas for frame capture fallback
-const _sourceCanvas = document.createElement('canvas');
-const _sourceCtx = _sourceCanvas.getContext('2d', { alpha: false });
-_sourceCanvas.width = 128;
-_sourceCanvas.height = 128;
+// dybg WebGL dynamic background removed; keep exported API surface as lightweight no-ops / static color fallback.
 
 export async function extractColors(imageUrl) {
   return new Promise((resolve) => {
@@ -78,277 +55,39 @@ function darkenColor(rgb, amount) {
   return rgb.map(c => Math.floor(c * amount));
 }
 
-export async function applyLegacyBackground(bgContainer, img) {
+export async function applyLegacyBackground(bgContainer, _img) {
   stopKawarp();
-
+  if (!bgContainer) return;
   bgContainer.innerHTML = "";
-  bgContainer.className = "lyricsflow-dynamic-bg active";
+  bgContainer.className = "lyricsflow-dynamic-bg ColorBackground";
   bgContainer.style.visibility = "visible";
   bgContainer.style.opacity = "1";
-
-  // Create canvas matching index.html (#bgCanvas)
-  const canvas = document.createElement('canvas');
-  canvas.className = "lyricsflow-dybg-canvas";
-  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;';
-  bgContainer.appendChild(canvas);
-
-  try {
-    _dybg = new dybg(canvas);
-  } catch (e) {
-    console.error("Failed to initialize dybg:", e);
-    return;
-  }
-
-  // Configure parameters for active fluid animation (optimized for screen share & high refresh rates)
-  if (typeof _dybg.setFlowSpeed === 'function') {
-    _dybg.setFlowSpeed(0.2);
-  }
-  if (typeof _dybg.setRenderScale === 'function') {
-    _dybg.setRenderScale(0.25);
-  }
-  if (typeof _dybg.resume === 'function') {
-    _dybg.resume();
-  } else if (typeof _dybg.play === 'function') {
-    _dybg.play();
-  }
-
-  const loadSource = async () => {
-    if (!_dybg) return;
-    try {
-      if (typeof _dybg.setAlbum === 'function') {
-        await _dybg.setAlbum(img, img instanceof HTMLVideoElement);
-      } else if (typeof _dybg.setAlbumImage === 'function') {
-        await _dybg.setAlbumImage(img);
-      } else if (typeof _dybg.load === 'function') {
-        await _dybg.load(img);
-      }
-    } catch (err) {
-      console.warn("dybg setAlbum failed:", img, err);
-    }
-  };
-
-  await loadSource();
-
-  requestAnimationFrame(() => {
-    bgContainer.classList.add('loaded', 'active');
-  });
-
-  if (img instanceof HTMLVideoElement) {
-    const updateFrame = () => {
-      if (!_dybg) return;
-      if (img.readyState >= 2 && img.videoWidth > 0 && img.videoHeight > 0) {
-        if (typeof _dybg.setAlbum === 'function') {
-          _dybg.setAlbum(img, true);
-        } else if (typeof _dybg.setAlbumImage === 'function') {
-          _dybg.setAlbumImage(img);
-        }
-      }
-      _videoUpdateTimer = setTimeout(updateFrame, 200);
-    };
-
-    _videoUpdateTimer = setTimeout(updateFrame, 200);
-  }
 }
 
-/**
- * Pre-warms a dormant duplicate dybg background with the next song's cover art.
- * Immediately pauses animation and keeps it hidden so it consumes ZERO CPU/GPU resources.
- */
-export async function prepareStandbyBackground(standbyContainer, img) {
-  if (!standbyContainer || !img) return;
-
-  if (_standbyDybg && _standbyImg === img) {
-    return;
-  }
-
-  if (_standbyDybg) {
-    try {
-      if (typeof _standbyDybg.dispose === 'function') _standbyDybg.dispose();
-      else if (typeof _standbyDybg.destroy === 'function') _standbyDybg.destroy();
-    } catch (_) {}
-    _standbyDybg = null;
-    _standbyImg = null;
-  }
-
-  standbyContainer.innerHTML = '';
-  standbyContainer.className = 'lyricsflow-dynamic-bg standby';
-  standbyContainer.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;opacity:0;visibility:hidden;pointer-events:none;z-index:0;';
-
-  const canvas = document.createElement('canvas');
-  canvas.className = 'lyricsflow-dybg-canvas';
-  canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;';
-  standbyContainer.appendChild(canvas);
-
-  try {
-    const inst = new dybg(canvas);
-    if (typeof inst.setFlowSpeed === 'function') inst.setFlowSpeed(0.2);
-    if (typeof inst.setRenderScale === 'function') inst.setRenderScale(0.25);
-
-    if (typeof inst.setAlbum === 'function') {
-      await inst.setAlbum(img, img instanceof HTMLVideoElement);
-    } else if (typeof inst.setAlbumImage === 'function') {
-      await inst.setAlbumImage(img);
-    } else if (typeof inst.load === 'function') {
-      await inst.load(img);
-    }
-
-    // Halt render loop so zero CPU/GPU resources are consumed while dormant
-    if (typeof inst.pause === 'function') {
-      inst.pause();
-    }
-
-    _standbyDybg = inst;
-    _standbyImg = img;
-  } catch (err) {
-    console.warn('[dybg] Failed to prepare standby background:', err);
-  }
+export async function prepareStandbyBackground(_standbyContainer, _img) {
+  // dybg removed
 }
 
-/**
- * Seamlessly swaps the dormant standby backdrop to active with a smooth crossfade,
- * and cleans up / deletes the old backdrop instance.
- */
-export async function swapToStandbyBackground(activeContainer, standbyContainer, durationMs = 600) {
-  if (!_standbyDybg || !standbyContainer) {
-    return false;
-  }
-
-  const oldDybg = _dybg;
-  const newDybg = _standbyDybg;
-  _dybg = newDybg;
-  _standbyDybg = null;
-  _standbyImg = null;
-
-  // Wake up new backdrop rendering loop
-  if (typeof newDybg.resume === 'function') {
-    newDybg.resume();
-  } else if (typeof newDybg.play === 'function') {
-    newDybg.play();
-  }
-
-  standbyContainer.style.visibility = 'visible';
-  standbyContainer.style.pointerEvents = 'none';
-  standbyContainer.style.transition = `opacity ${durationMs}ms cubic-bezier(0.25, 1, 0.5, 1)`;
-  standbyContainer.style.opacity = '1';
-
-  if (activeContainer) {
-    activeContainer.style.transition = `opacity ${durationMs}ms cubic-bezier(0.25, 1, 0.5, 1)`;
-    activeContainer.style.opacity = '0';
-  }
-
-  setTimeout(() => {
-    if (oldDybg) {
-      try {
-        if (typeof oldDybg.dispose === 'function') oldDybg.dispose();
-        else if (typeof oldDybg.destroy === 'function') oldDybg.destroy();
-      } catch (_) {}
-    }
-    if (activeContainer) {
-      activeContainer.innerHTML = '';
-      activeContainer.style.visibility = 'hidden';
-      activeContainer.style.opacity = '0';
-      activeContainer.style.transition = '';
-    }
-  }, durationMs + 50);
-
-  return true;
+export async function swapToStandbyBackground(_activeContainer, _standbyContainer, _durationMs = 600) {
+  return false;
 }
 
 export function getStandbyImage() {
-  return _standbyImg;
+  return null;
 }
 
 export function stopKawarp() {
   const bgContainers = document.querySelectorAll('.lyricsflow-dynamic-bg');
   bgContainers.forEach(c => c.classList.remove('loaded', 'active'));
-  if (_videoUpdateTimer) {
-    clearTimeout(_videoUpdateTimer);
-    _videoUpdateTimer = null;
-  }
-  if (_dybg) {
-    try {
-      if (typeof _dybg.dispose === 'function') {
-        _dybg.dispose();
-      } else if (typeof _dybg.destroy === 'function') {
-        _dybg.destroy();
-      }
-    } catch (e) {
-      console.warn("[dybg] Error disposing active:", e);
-    }
-    _dybg = null;
-  }
-  if (_standbyDybg) {
-    try {
-      if (typeof _standbyDybg.dispose === 'function') {
-        _standbyDybg.dispose();
-      } else if (typeof _standbyDybg.destroy === 'function') {
-        _standbyDybg.destroy();
-      }
-    } catch (e) {
-      console.warn("[dybg] Error disposing standby:", e);
-    }
-    _standbyDybg = null;
-    _standbyImg = null;
-  }
-  backdropVolume = 0;
-  volumeClock = -1;
 }
 
-export function setKawarpPlaybackState(isPlaying) {
-  if (_dybg) {
-    if (isPlaying && !document.hidden) {
-      if (typeof _dybg.resume === 'function') {
-        _dybg.resume();
-      } else if (typeof _dybg.play === 'function') {
-        _dybg.play();
-      }
-    } else {
-      if (typeof _dybg.pause === 'function') {
-        _dybg.pause();
-      }
-    }
-  }
+export function setKawarpPlaybackState(_isPlaying) {
+  // dybg removed
 }
 
-// Automatically suspend dybg WebGL animation when the document is hidden to conserve GPU/CPU
-if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => {
-    if (!_dybg) return;
-    if (document.hidden) {
-      if (typeof _dybg.pause === 'function') _dybg.pause();
-    } else {
-      if (typeof _dybg.resume === 'function') _dybg.resume();
-      else if (typeof _dybg.play === 'function') _dybg.play();
-    }
-  });
-}
-
-export function setKawarpVolume(level01) {
+export function setKawarpVolume(_level01) {
   const dbg = (window.__lyricsflowLoudness = window.__lyricsflowLoudness || {});
-  if (!_dybg || typeof _dybg.setLowFreqVolume !== 'function') {
-    backdropVolume = 0;
-    volumeClock = -1;
-    dbg.volume = 0;
-    return;
-  }
-
-  const now = performance.now() / 1000;
-  const target = !(level01 > 0) ? 0 : Math.min(level01 * pulseGain, 0.5);
-
-  if (volumeClock < 0) {
-    volumeClock = now;
-    backdropVolume = target;
-  } else {
-    const dt = Math.min(VOLUME_MAX_DT, Math.max(0, now - volumeClock));
-    volumeClock = now;
-    if (dt > 0) {
-      const k = 1 - Math.exp(-dt / VOLUME_TAU);
-      backdropVolume += (target - backdropVolume) * k;
-    }
-  }
-
-  dbg.volume = backdropVolume;
-  _dybg.setLowFreqVolume(backdropVolume * 10);
+  dbg.volume = 0;
 }
 
 /**

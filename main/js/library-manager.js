@@ -5,6 +5,7 @@
  */
 
 import { getPlaylists, getPlaylistTracks } from './router.js';
+import { recordLibraryRemoval } from './taste-signals.js';
 
 const STORAGE_KEY = 'lyricsflow_user_library';
 
@@ -63,6 +64,7 @@ export function removeSongFromLibrary(songId) {
   const id = String(songId);
   lib.songs = lib.songs.filter(s => String(s.id) !== id);
   saveRawLibrary(lib);
+  recordLibraryRemoval('tracks', id);
 }
 
 export function isSongInLibrary(songId) {
@@ -99,6 +101,7 @@ export function removeAlbumFromLibrary(albumId) {
   const id = String(albumId);
   lib.albums = lib.albums.filter(a => String(a.id) !== id);
   saveRawLibrary(lib);
+  recordLibraryRemoval('albums', id);
 }
 
 export function isAlbumInLibrary(albumId) {
@@ -134,6 +137,7 @@ export function removeArtistFromLibrary(artistId) {
   const id = String(artistId);
   lib.artists = lib.artists.filter(a => String(a.id) !== id);
   saveRawLibrary(lib);
+  recordLibraryRemoval('artists', id);
 }
 
 export function isArtistInLibrary(artistId) {

@@ -1,5 +1,6 @@
 import { EQ_BANDS } from './equalizer-presets.js';
 import { setKawarpVolume } from './dynamic-bg.js';
+import { recordPlaySession } from './taste-signals.js';
 
 const kProducerBufferFrames = 1024;
 const kConsumerHz = 112.5;
@@ -91,8 +92,13 @@ export default class AudioPlayer {
     // Transition parameters
     this.crossfadeDuration = 0;
     this._crossfadeTriggered = false;
+    this.energyMatchedCrossfade = true;
+    this._recentRms = 0.15;
     this.gaplessPlayback = true;
     this._gaplessTriggered = false;
+    this._prebufferTriggered = false;
+    this._prebufferedUrl = null;
+    this.spatialHrtf = false;
 
     // ReplayGain / Loudness Normalization (LUFS)
     this.loudnessNormalization = false;
@@ -110,6 +116,7 @@ export default class AudioPlayer {
     this.onPositionUpdate = null;
     this.onCrossfadeTrigger = null;
     this.onGaplessTrigger = null;
+    this.onPrebufferNext = null;
 
     this._bindChannelEvents(this.audioA, 'A');
     this._bindChannelEvents(this.audioB, 'B');
@@ -119,11 +126,40 @@ export default class AudioPlayer {
     this.repeatMode = 0;
     this.shuffleActive = false;
 
+    // Implicit taste-signal session tracking
+    this._sessionTrack = null;
+    this._sessionPlayStartPerf = null;
+    this._sessionAccumMs = 0;
+    this._sessionRewinds = 0;
+    this._sessionRepeats = 0;
+    this._sessionFinalized = false;
+
     // Tracking loop
     setInterval(() => {
       if (this.isPlaying) {
         const pos = this.getPosition();
         if (this.onPositionUpdate) this.onPositionUpdate(pos);
+
+        const remaining = this.duration > 0 ? (this.duration - pos) / 1000 : 0;
+
+        // Pre-buffer next track into standby channel 15s before track end (client-only, no new endpoint)
+        if (
+          this.gaplessPlayback &&
+          !this._prebufferTriggered &&
+          this.repeatMode !== 2 &&
+          this.duration > 15000 &&
+          remaining <= 15 &&
+          remaining > 0.5
+        ) {
+          this._prebufferTriggered = true;
+          if (this.onPrebufferNext) this.onPrebufferNext();
+        }
+
+        // Sample outro RMS energy for energy-matched crossfade
+        if (this.crossfadeDuration > 0 && this.energyMatchedCrossfade && remaining > 0 && remaining <= Math.max(this.crossfadeDuration + 4, 10)) {
+          const rms = this.measureCurrentRms();
+          if (rms > 0) this._recentRms = this._recentRms * 0.8 + rms * 0.2;
+        }
 
         // Evaluate crossfade trigger threshold
         if (
@@ -131,10 +167,10 @@ export default class AudioPlayer {
           !this._crossfadeTriggered &&
           this.duration > 0
         ) {
-          const remaining = (this.duration - pos) / 1000;
-          if (remaining <= this.crossfadeDuration && remaining > 0) {
+          const effectiveCrossfade = this.getEffectiveCrossfadeDuration();
+          if (remaining <= effectiveCrossfade && remaining > 0) {
             this._crossfadeTriggered = true;
-            if (this.onCrossfadeTrigger) this.onCrossfadeTrigger();
+            if (this.onCrossfadeTrigger) this.onCrossfadeTrigger(effectiveCrossfade);
           }
         } else if (
           this.gaplessPlayback &&
@@ -143,7 +179,6 @@ export default class AudioPlayer {
           this.repeatMode !== 2 &&
           this.duration > 1000
         ) {
-          const remaining = (this.duration - pos) / 1000;
           if (remaining <= 0.18 && remaining > 0) {
             this._gaplessTriggered = true;
             if (this.onGaplessTrigger) this.onGaplessTrigger();
@@ -200,10 +235,87 @@ export default class AudioPlayer {
 
     this.eqNodes[this.eqNodes.length - 1].connect(this.normGain);
     this.normGain.connect(this.limiter);
-    this.limiter.connect(this.masterGain);
+
+    // Optional Spatial HRTF Panner branch (dry/wet crossfade for click-free toggle)
+    this.spatialDryGain = this.audioContext.createGain();
+    this.spatialWetGain = this.audioContext.createGain();
+    this.spatialDryGain.gain.value = 1;
+    this.spatialWetGain.gain.value = 0;
+
+    this.spatialPanner = this.audioContext.createPanner();
+    this.spatialPanner.panningModel = 'HRTF';
+    this.spatialPanner.distanceModel = 'inverse';
+    this.spatialPanner.refDistance = 1;
+    this.spatialPanner.maxDistance = 10;
+    this.spatialPanner.rolloffFactor = 0.6;
+    if (typeof this.spatialPanner.positionX !== 'undefined') {
+      this.spatialPanner.positionX.value = 0;
+      this.spatialPanner.positionY.value = 0.15;
+      this.spatialPanner.positionZ.value = -0.8;
+    } else {
+      this.spatialPanner.setPosition(0, 0.15, -0.8);
+    }
+
+    this.limiter.connect(this.spatialDryGain);
+    this.spatialDryGain.connect(this.masterGain);
+
+    this.limiter.connect(this.spatialPanner);
+    this.spatialPanner.connect(this.spatialWetGain);
+    this.spatialWetGain.connect(this.masterGain);
+
     // Beat-detection tap: post-EQ, pre-volume, so detection never depends
     // on how loud the user listens.
     this.eqNodes[this.eqNodes.length - 1].connect(this.analyser);
+  }
+
+  setSpatialHrtf(enabled) {
+    this.spatialHrtf = Boolean(enabled);
+    const now = this.audioContext.currentTime;
+    if (this.spatialDryGain && this.spatialWetGain) {
+      this.spatialDryGain.gain.setTargetAtTime(this.spatialHrtf ? 0.25 : 1.0, now, 0.08);
+      this.spatialWetGain.gain.setTargetAtTime(this.spatialHrtf ? 0.95 : 0.0, now, 0.08);
+    }
+  }
+
+  setEnergyMatchedCrossfade(enabled) {
+    this.energyMatchedCrossfade = Boolean(enabled);
+  }
+
+  measureCurrentRms() {
+    if (!this.analyser) return 0;
+    this.analyser.getFloatTimeDomainData(this._loudnessData);
+    let sumSq = 0;
+    const len = this._loudnessData.length;
+    for (let i = 0; i < len; i++) {
+      const s = this._loudnessData[i];
+      sumSq += s * s;
+    }
+    return Math.sqrt(sumSq / Math.max(len, 1));
+  }
+
+  getEffectiveCrossfadeDuration() {
+    if (this.crossfadeDuration <= 0) return 0;
+    if (!this.energyMatchedCrossfade) return this.crossfadeDuration;
+    // Quiet fade-out outro -> shorter crossfade; high-energy outro -> slightly longer smooth blend
+    let factor = 1.0;
+    if (this._recentRms < 0.04) factor = 0.55;
+    else if (this._recentRms < 0.09) factor = 0.8;
+    else if (this._recentRms > 0.18) factor = 1.25;
+    return Math.max(1, Math.min(12, Number((this.crossfadeDuration * factor).toFixed(2))));
+  }
+
+  prebufferNextTrack(url) {
+    if (!url || this._prebufferedUrl === url) return;
+    const standby = this._inactiveAudio;
+    if (!standby) return;
+    try {
+      this._prebufferedUrl = url;
+      standby.preload = 'auto';
+      standby.src = url;
+      standby.load();
+    } catch (err) {
+      console.warn('[AudioPlayer] Gapless pre-buffer skipped:', err);
+    }
   }
 
   _bindChannelEvents(audioEl, channel) {
@@ -230,6 +342,9 @@ export default class AudioPlayer {
       this._applyPlaybackRate(audioEl);
       if (this.currentChannel !== channel) return;
       this.isPlaying = true;
+      if (this._sessionPlayStartPerf === null) {
+        this._sessionPlayStartPerf = performance.now();
+      }
       this._startPulseLoop();
       if (this.onPlay) this.onPlay();
     });
@@ -237,6 +352,10 @@ export default class AudioPlayer {
     audioEl.addEventListener('pause', () => {
       if (this.currentChannel !== channel) return;
       this.isPlaying = false;
+      if (this._sessionPlayStartPerf !== null) {
+        this._sessionAccumMs += Math.max(0, performance.now() - this._sessionPlayStartPerf);
+        this._sessionPlayStartPerf = null;
+      }
       this._stopPulseLoop();
       if (this.onPause) this.onPause();
     });
@@ -357,14 +476,50 @@ export default class AudioPlayer {
     }
   }
 
+  setTrackMeta(meta) {
+    this._sessionTrack = meta ? { ...meta } : null;
+  }
+
+  _resetSessionTracking() {
+    this._sessionPlayStartPerf = this.isPlaying ? performance.now() : null;
+    this._sessionAccumMs = 0;
+    this._sessionRewinds = 0;
+    this._sessionRepeats = 0;
+    this._sessionFinalized = false;
+  }
+
+  _flushPlaySession(reason = 'switch') {
+    if (this._sessionPlayStartPerf !== null) {
+      this._sessionAccumMs += Math.max(0, performance.now() - this._sessionPlayStartPerf);
+      this._sessionPlayStartPerf = null;
+    }
+    if (!this._sessionTrack || this._sessionFinalized) return;
+    if (this._sessionAccumMs < 500 && reason !== 'ended') return;
+    this._sessionFinalized = true;
+    recordPlaySession({
+      ...this._sessionTrack,
+      dur: this.duration || this._sessionTrack.dur || this._sessionTrack.durationMs || 0,
+      played: Math.round(this._sessionAccumMs),
+      rw: this._sessionRewinds,
+      rpt: this._sessionRepeats,
+      vol: this.getVolume(),
+      foc: typeof document !== 'undefined' ? (document.visibilityState === 'visible' ? 1 : 0) : 1
+    });
+  }
+
   /**
    * Sets new source URL on the active channel and fully tears down inactive
    * channel state to release decoder buffers and prevent split-second playbacks.
    */
   setSource(url) {
+    this._flushPlaySession('switch');
+    this._resetSessionTracking();
     this._silenceChannel(this._inactiveAudio, this._inactiveGain);
     this._crossfadeTriggered = false;
     this._gaplessTriggered = false;
+    this._prebufferTriggered = false;
+    this._prebufferedUrl = null;
+    this._recentRms = 0.15;
     this._lastTime = 0;
     this._resetLoudness();
 
@@ -382,6 +537,8 @@ export default class AudioPlayer {
    * Crossfades active channel down while ramping inactive channel up.
    */
   transitionTo(url, crossfadeSeconds) {
+    this._flushPlaySession('crossfade');
+    this._resetSessionTracking();
     const ctx = this.audioContext;
     const now = ctx.currentTime;
     const dur = crossfadeSeconds;
@@ -422,6 +579,9 @@ export default class AudioPlayer {
     this.currentChannel = this.currentChannel === 'A' ? 'B' : 'A';
     this._crossfadeTriggered = false;
     this._gaplessTriggered = false;
+    this._prebufferTriggered = false;
+    this._prebufferedUrl = null;
+    this._recentRms = 0.15;
 
     nextAudio.play().catch(e => console.warn('Crossfade play failed:', e));
 
@@ -460,6 +620,10 @@ export default class AudioPlayer {
 
   seek(ms) {
     if (this.audioContext.state === 'suspended') this.audioContext.resume();
+    const prevMs = this.getPosition();
+    if (Number.isFinite(prevMs) && Number.isFinite(ms) && prevMs - ms >= 3000) {
+      this._sessionRewinds += 1;
+    }
     this.audio.currentTime = ms / 1000;
   }
 
@@ -483,9 +647,15 @@ export default class AudioPlayer {
 
   handleEnded() {
     if (this.repeatMode === 2) {
+      this._sessionRepeats += 1;
+      if (this._sessionPlayStartPerf !== null) {
+        this._sessionAccumMs += Math.max(0, performance.now() - this._sessionPlayStartPerf);
+        this._sessionPlayStartPerf = performance.now();
+      }
       this.seek(0);
       this.play();
     } else {
+      this._flushPlaySession('ended');
       if (this.onEnded) this.onEnded();
     }
   }

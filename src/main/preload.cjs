@@ -67,6 +67,60 @@ contextBridge.exposeInMainWorld('wave', {
   onAuthToken(callback) {
     ipcRenderer.on('lyricsflow-auth-token', (_event, data) => callback(data));
   },
+  pickLocalFolder() {
+    return ipcRenderer.invoke('local-library:pick-folder');
+  },
+  scanLocalFolder(folderPath) {
+    return ipcRenderer.invoke('local-library:scan-folder', folderPath);
+  },
+  watchLocalFolder(folderPath) {
+    return ipcRenderer.invoke('local-library:watch-folder', folderPath);
+  },
+  unwatchLocalFolder(folderPath) {
+    return ipcRenderer.invoke('local-library:unwatch-folder', folderPath);
+  },
+  writeLocalTags(payload) {
+    return ipcRenderer.invoke('local-library:write-tags', payload);
+  },
+  onLocalFileAdded(callback) {
+    ipcRenderer.on('local-library:file-added', (_event, track) => callback(track));
+  },
+  onLocalFileRemoved(callback) {
+    ipcRenderer.on('local-library:file-removed', (_event, data) => callback(data));
+  },
+  setSecureToken(key, value) {
+    return ipcRenderer.invoke('auth:set-secure-token', key, value);
+  },
+  getSecureToken(key) {
+    return ipcRenderer.invoke('auth:get-secure-token', key);
+  },
+  clearSecureTokens() {
+    return ipcRenderer.invoke('auth:clear-secure-tokens');
+  },
+  generatePkce() {
+    return ipcRenderer.invoke('auth:generate-pkce');
+  },
+  toggleLyricsOverlay(forceState) {
+    return ipcRenderer.invoke('overlay:toggle', forceState);
+  },
+  updateLyricsOverlay(text) {
+    ipcRenderer.send('overlay:update-line', text);
+  },
+  setTaskbarProgress(progress, paused = false) {
+    ipcRenderer.send('taskbar:set-progress', { progress, paused });
+  },
+  setTaskbarThumbar(isPlaying) {
+    ipcRenderer.send('taskbar:set-thumbar', { isPlaying });
+  },
+  onMediaControl(callback) {
+    ipcRenderer.on('media-control', (_event, action) => callback(action));
+  },
+  startWifiRemote(port) {
+    return ipcRenderer.invoke('remote:start', port);
+  },
+  stopWifiRemote() {
+    return ipcRenderer.invoke('remote:stop');
+  },
   platform: process.platform,
   win10: isWin && (ipcRenderer.sendSync('win-build') < 22621)
 });
@@ -132,6 +186,60 @@ contextBridge.exposeInMainWorld('lyricsflow', {
   },
   onAuthToken(callback) {
     ipcRenderer.on('lyricsflow-auth-token', (_event, data) => callback(data));
+  },
+  pickLocalFolder() {
+    return ipcRenderer.invoke('local-library:pick-folder');
+  },
+  scanLocalFolder(folderPath) {
+    return ipcRenderer.invoke('local-library:scan-folder', folderPath);
+  },
+  watchLocalFolder(folderPath) {
+    return ipcRenderer.invoke('local-library:watch-folder', folderPath);
+  },
+  unwatchLocalFolder(folderPath) {
+    return ipcRenderer.invoke('local-library:unwatch-folder', folderPath);
+  },
+  writeLocalTags(payload) {
+    return ipcRenderer.invoke('local-library:write-tags', payload);
+  },
+  onLocalFileAdded(callback) {
+    ipcRenderer.on('local-library:file-added', (_event, track) => callback(track));
+  },
+  onLocalFileRemoved(callback) {
+    ipcRenderer.on('local-library:file-removed', (_event, data) => callback(data));
+  },
+  setSecureToken(key, value) {
+    return ipcRenderer.invoke('auth:set-secure-token', key, value);
+  },
+  getSecureToken(key) {
+    return ipcRenderer.invoke('auth:get-secure-token', key);
+  },
+  clearSecureTokens() {
+    return ipcRenderer.invoke('auth:clear-secure-tokens');
+  },
+  generatePkce() {
+    return ipcRenderer.invoke('auth:generate-pkce');
+  },
+  toggleLyricsOverlay(forceState) {
+    return ipcRenderer.invoke('overlay:toggle', forceState);
+  },
+  updateLyricsOverlay(text) {
+    ipcRenderer.send('overlay:update-line', text);
+  },
+  setTaskbarProgress(progress, paused = false) {
+    ipcRenderer.send('taskbar:set-progress', { progress, paused });
+  },
+  setTaskbarThumbar(isPlaying) {
+    ipcRenderer.send('taskbar:set-thumbar', { isPlaying });
+  },
+  onMediaControl(callback) {
+    ipcRenderer.on('media-control', (_event, action) => callback(action));
+  },
+  startWifiRemote(port) {
+    return ipcRenderer.invoke('remote:start', port);
+  },
+  stopWifiRemote() {
+    return ipcRenderer.invoke('remote:stop');
   },
   platform: process.platform,
   win10: isWin && (ipcRenderer.sendSync('win-build') < 22621)

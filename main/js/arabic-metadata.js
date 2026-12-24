@@ -84,6 +84,8 @@ function extractLocalizedFields(attrs) {
   if (attrs.editorialNotes && typeof attrs.editorialNotes === 'object') out.editorialNotes = attrs.editorialNotes;
   if (attrs.plainEditorialNotes && typeof attrs.plainEditorialNotes === 'object') out.plainEditorialNotes = attrs.plainEditorialNotes;
   if (typeof attrs.artistBio === 'string' && attrs.artistBio.trim()) out.artistBio = attrs.artistBio.trim();
+  if (typeof attrs.bornOrFormed === 'string' && attrs.bornOrFormed.trim()) out.bornOrFormed = attrs.bornOrFormed.trim();
+  if (typeof attrs.origin === 'string' && attrs.origin.trim()) out.origin = attrs.origin.trim();
   if (attrs.description) out.description = attrs.description;
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -315,7 +317,7 @@ export function applyArabicMetadataToEntity(entity, arFields) {
     target.genreNames = arFields.genreNames;
   }
 
-  if (arFields.editorialNotes && (hasArabicText(arFields.editorialNotes.standard) || hasArabicText(arFields.editorialNotes.short))) {
+  if (arFields.editorialNotes && (hasArabicText(arFields.editorialNotes.standard) || hasArabicText(arFields.editorialNotes.short) || hasArabicText(arFields.editorialNotes.tagline))) {
     target.editorialNotes = { ...(target.editorialNotes || {}), ...arFields.editorialNotes };
   }
 
@@ -325,6 +327,14 @@ export function applyArabicMetadataToEntity(entity, arFields) {
 
   if (arFields.artistBio && hasArabicText(arFields.artistBio)) {
     target.artistBio = arFields.artistBio;
+  }
+
+  if (arFields.bornOrFormed && hasArabicText(arFields.bornOrFormed)) {
+    target.bornOrFormed = arFields.bornOrFormed;
+  }
+
+  if (arFields.origin && hasArabicText(arFields.origin)) {
+    target.origin = arFields.origin;
   }
 
   if (arFields.description) {
@@ -405,12 +415,24 @@ export async function localizeAmpResponseInPlace(rawResponse, apiBase = getDefau
       const map = type ? fetchedByType.get(type) : null;
       const arFields = map?.get(String(item?.id));
       if (arFields) applyArabicMetadataToEntity(item, arFields);
+      autoLocalizeArabicEntityFallback(item);
     }
   } else if (rawResponse.data && typeof rawResponse.data === 'object') {
     const type = normalizeResourceType(rawResponse.data.type);
     const map = type ? fetchedByType.get(type) : null;
     const arFields = map?.get(String(rawResponse.data.id));
     if (arFields) applyArabicMetadataToEntity(rawResponse.data, arFields);
+    autoLocalizeArabicEntityFallback(rawResponse.data);
+  }
+
+  if (rawResponse.resources && typeof rawResponse.resources === 'object') {
+    for (const bucket of Object.values(rawResponse.resources)) {
+      if (bucket && typeof bucket === 'object') {
+        for (const entity of Object.values(bucket)) {
+          autoLocalizeArabicEntityFallback(entity);
+        }
+      }
+    }
   }
 
   return rawResponse;
@@ -437,8 +459,138 @@ export async function localizeEntityListInPlace(rawType, items, apiBase = getDef
     if (!id) continue;
     const arFields = map.get(String(id));
     if (arFields) applyArabicMetadataToEntity(item, arFields);
+    autoLocalizeArabicEntityFallback(item);
   }
   return items;
+}
+
+const _LATIN_AR_WORDS = {
+  el: 'ال', al: 'ال', w: 'و', we: 'و', wa: 'و', fe: 'في', fi: 'في',
+  men: 'من', min: 'من', ala: 'على', ya: 'يا', ana: 'أنا', enta: 'أنت',
+  ma: 'ما', la: 'لا', hob: 'حب', hobak: 'حبك', habibi: 'حبيبي', habiby: 'حبيبي',
+  habebe: 'حبيبي', alby: 'قلبي', albe: 'قلبي', leila: 'ليلة', lealy: 'ليلي',
+  leily: 'ليلي', nahary: 'نهاري', ayam: 'أيام', youm: 'يوم', omry: 'عمري',
+  hayaty: 'حياتي', allah: 'الله', eeh: 'إيه', eh: 'إيه', maah: 'معاه',
+  maak: 'معاك', menak: 'منك', heya: 'هي', illa: 'إلا', einy: 'عيني',
+  bab: 'باب', baly: 'بالي', wahda: 'واحدة', dayman: 'دايما', khaleena: 'خلينا',
+  khalina: 'خلينا', qusad: 'قصاد', wahashtiny: 'وحشتيني', tinsa: 'تنسى',
+  wayah: 'وياه', malak: 'مالك', banadek: 'بناديك', taala: 'تعالى',
+  yehemak: 'يهمك', wehyati: 'وحياتي', khaliki: 'خليكي', ene: 'عيني',
+  shayfo: 'شايفه', baadem: 'بقدم', helwa: 'حلوة', tameny: 'طمني',
+  baedet: 'بعدت', baedt: 'بعدت', leih: 'ليه', leh: 'ليه',
+  ah: 'آه', fora: 'فراق', foraq: 'فراق', bayen: 'باين', habeit: 'حبيت',
+  maaya: 'معايا', ma3aya: 'معايا', khalik: 'خليك', rihet: 'ريحة', rehet: 'ريحة',
+  habayib: 'حبايب', habayeb: 'حبايب', lilady: 'ليلة دي', lelady: 'ليلة دي',
+};
+
+function _levenshtein(a, b) {
+  const m = a.length, n = b.length;
+  if (Math.abs(m - n) > 2) return 3;
+  const dp = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const tmp = dp[j];
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return dp[n];
+}
+
+function _latinWordToAr(raw) {
+  const low = raw.toLowerCase().replace(/[^a-z0-9']/g, '');
+  if (!low) return raw;
+  if (_LATIN_AR_WORDS[low]) return _LATIN_AR_WORDS[low];
+  if (low.length >= 4) {
+    const maxDist = low.length >= 6 ? 2 : 1;
+    let best = null, bestD = maxDist + 1;
+    for (const k of Object.keys(_LATIN_AR_WORDS)) {
+      if (k.length < 4) continue;
+      const d = _levenshtein(low, k);
+      if (d < bestD) { bestD = d; best = _LATIN_AR_WORDS[k]; if (d === 1) break; }
+    }
+    if (best) return best;
+  }
+  let out = '';
+  for (let i = 0; i < low.length; ) {
+    const two = low.slice(i, i + 2);
+    if (two === 'sh' || two === 'ch') { out += 'ش'; i += 2; continue; }
+    if (two === 'kh') { out += 'خ'; i += 2; continue; }
+    if (two === 'gh') { out += 'غ'; i += 2; continue; }
+    if (two === 'th') { out += 'ث'; i += 2; continue; }
+    if (two === 'dh') { out += 'ذ'; i += 2; continue; }
+    if (two === 'ee' || two === 'ei' || two === 'ey' || two === 'ay') { out += 'ي'; i += 2; continue; }
+    if (two === 'oo' || two === 'ou' || two === 'aw') { out += 'و'; i += 2; continue; }
+    if (two === 'aa') { out += 'ا'; i += 2; continue; }
+    const ch = low[i];
+    const m = { a: i === 0 ? 'أ' : 'ا', b: 'ب', c: 'ك', d: 'د', e: i === 0 ? 'إ' : 'ي', f: 'ف', g: 'ج', h: 'ه', i: i === 0 ? 'إ' : 'ي', j: 'ج', k: 'ك', l: 'ل', m: 'م', n: 'ن', o: 'و', p: 'ب', q: 'ق', r: 'ر', s: 'س', t: 'ت', u: 'و', v: 'ف', w: 'و', x: 'كس', y: 'ي', z: 'ز', '2': 'أ', '3': 'ع', '5': 'خ', '6': 'ط', '7': 'ح', '8': 'ق', '9': 'ص' };
+    out += m[ch] || '';
+    i++;
+  }
+  return out || raw;
+}
+
+function autoLatinToArabic(text) {
+  if (!text || /[\u0600-\u06FF]/.test(text) || !/[A-Za-z]/.test(text)) return text;
+  let suffix = '';
+  let body = text.trim();
+  const singleMatch = /\s*-\s*(Single|EP)$/i.exec(body);
+  if (singleMatch) {
+    suffix = singleMatch[1].toLowerCase() === 'single' ? ' - أغنية منفردة' : ' - EP';
+    body = body.slice(0, singleMatch.index).trim();
+  }
+  const tokens = body.split(/\s+/);
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const low = tokens[i].toLowerCase().replace(/[^a-z0-9']/g, '');
+    if (!low || /^(feat\.?|ft\.?|remix|live|deluxe|version|edit|radio|acoustic|instrumental|remastered)$/i.test(low)) {
+      out.push(tokens[i]);
+      continue;
+    }
+    if ((low === 'el' || low === 'al') && i + 1 < tokens.length) {
+      const nextLow = tokens[i + 1].toLowerCase().replace(/[^a-z0-9']/g, '');
+      const nextAr = _LATIN_AR_WORDS[nextLow];
+      if (!nextAr) return text;
+      out.push('ال' + nextAr);
+      i++;
+      continue;
+    }
+    const ar = _LATIN_AR_WORDS[low];
+    if (!ar) return text;
+    out.push(ar);
+  }
+  return out.join(' ').trim() + suffix;
+}
+
+function autoLocalizeArabicEntityFallback(item, forceArabic = false) {
+  if (!item || typeof item !== 'object') return;
+  const attrs = item.attributes || item;
+  const genres = Array.isArray(attrs.genreNames) ? attrs.genreNames.join(' ') : '';
+  const artistStr = String(attrs.artistName || attrs.artist || '');
+  const isArabicItem =
+    forceArabic ||
+    /arabic|عربي|khaleeji|tarab|middle east/i.test(genres) ||
+    /[\u0600-\u06FF]/.test(artistStr) ||
+    /amr diab|fairuz|umm kulthum|tamer hosny|hamaki|sherine|nancy ajram|elissa|kadim|assala|angham/i.test(artistStr);
+  if (!isArabicItem) return;
+  if (typeof attrs.name === 'string' && !/[\u0600-\u06FF]/.test(attrs.name)) {
+    attrs.name = autoLatinToArabic(attrs.name);
+  }
+  if (typeof attrs.title === 'string' && !/[\u0600-\u06FF]/.test(attrs.title)) {
+    attrs.title = autoLatinToArabic(attrs.title);
+  }
+  if (typeof attrs.albumName === 'string' && !/[\u0600-\u06FF]/.test(attrs.albumName)) {
+    attrs.albumName = autoLatinToArabic(attrs.albumName);
+  }
+  if (typeof attrs.album === 'string' && !/[\u0600-\u06FF]/.test(attrs.album)) {
+    attrs.album = autoLatinToArabic(attrs.album);
+  }
+  if (/^amr diab$/i.test(artistStr.trim())) {
+    if (attrs.artistName) attrs.artistName = 'عمرو دياب';
+    if (attrs.artist) attrs.artist = 'عمرو دياب';
+  }
 }
 
 export function clearArabicMetadataCache() {

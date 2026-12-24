@@ -4,16 +4,23 @@
  * @license MIT
  * @copyright 2026 Nurislam Aibekuly, Yaseen Abou'asy & LyricsFlow™.
  */
-import { app, BrowserWindow, nativeTheme, Menu, ipcMain, protocol, nativeImage, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, protocol, nativeImage, session, shell, screen } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { applyAcrylic, watchAcrylic, useDwmBackdrop, winBuild } from './acrylic.js';
+import { Worker } from 'worker_threads';
+import { winBuild } from './acrylic.js';
+import { createWindowStyleController } from './window-style.js';
 import { initDiscordRPC, setActivity, clearActivity } from './discordRpc.js';
 import { initAutoUpdater, checkForUpdates, quitAndInstall } from './updater.js';
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const MAIN_DIR = path.resolve(__dirname, '..');
+const MAIN_FILE_DIR = typeof __dirname !== 'undefined' ? __dirname : path.dirname(fileURLToPath(import.meta.url));
+const MAIN_DIR = fs.existsSync(path.join(path.resolve(MAIN_FILE_DIR, '..'), 'index.html'))
+    ? path.resolve(MAIN_FILE_DIR, '..')
+    : path.join(app.getAppPath(), 'main');
+const PRELOAD_PATH = fs.existsSync(path.join(MAIN_FILE_DIR, 'preload.cjs'))
+    ? path.join(MAIN_FILE_DIR, 'preload.cjs')
+    : path.join(MAIN_FILE_DIR, '..', 'preload', 'preload.cjs');
+const windowStyleController = createWindowStyleController(screen);
 const APP_ICON_PATH = fs.existsSync(path.join(MAIN_DIR, 'icon.ico'))
     ? path.join(MAIN_DIR, 'icon.ico')
     : (fs.existsSync(path.join(MAIN_DIR, 'icon.png'))
@@ -34,7 +41,9 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('high-dpi-support', '1');
+app.commandLine.appendSwitch('max-active-webgl-contexts', '64');
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=4096');
+app.commandLine.appendSwitch('max-active-webgl-contexts', '160');
 if (process.platform === 'win32') {
     app.setAppUserModelId('LyricsFlow');
     // On Windows, SMTC requires a Start Menu shortcut with matching AppUserModelId
@@ -89,7 +98,6 @@ protocol.registerSchemesAsPrivileged([
     }
 ]);
 const isMac = process.platform === 'darwin';
-const isWin = process.platform === 'win32';
 let mainWindow = null;
 let pendingDeepLinkUrl = null;
 let pendingAudioFile = null;
@@ -246,6 +254,22 @@ ipcMain.on('window-controls', (event, action) => {
     else if (action === 'close')
         win.close();
 });
+ipcMain.handle('window:get-state', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) {
+        return { ok: false, maximized: false, fullscreen: false, alwaysOnTop: false };
+    }
+    return {
+        ok: true,
+        maximized: win.isMaximized(),
+        fullscreen: win.isFullScreen(),
+        alwaysOnTop: win.isAlwaysOnTop()
+    };
+});
+ipcMain.handle('window:set-ui-style', (event, style, options) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    return windowStyleController.set(win, style, options);
+});
 let miniPlayerWindow = null;
 function createMiniPlayer() {
     if (miniPlayerWindow && !miniPlayerWindow.isDestroyed()) {
@@ -271,9 +295,7 @@ function createMiniPlayer() {
             contextIsolation: true,
             webSecurity: true,
             allowRunningInsecureContent: false,
-            preload: process.defaultApp
-              ? path.join(__dirname, 'preload.cjs')
-              : path.join(__dirname, '..', 'preload', 'preload.cjs')
+            preload: PRELOAD_PATH
         }
     });
     miniPlayerWindow.loadURL('app://app/mini-player.html');
@@ -360,62 +382,67 @@ function createWindow() {
         minHeight: 480,
         show: false,
         icon: appIcon,
-        // Force rounded window corners natively; the renderer mirrors this with
-        // --window-radius so in-page layers clip to the same shape.
-        roundedCorners: true,
+        // Transparent window lets CSS --window-radius draw the visible corners
+        // cleanly without black or OS-clipped notches (matching yourLyrics).
+        transparent: true,
         backgroundColor: '#00000000',
+        autoHideMenuBar: true,
         webPreferences: {
             nodeIntegration: false,
             contextIsolation: true,
             webSecurity: true,
             allowRunningInsecureContent: false,
             backgroundThrottling: false,
-            preload: process.defaultApp
-              ? path.join(__dirname, 'preload.cjs')
-              : path.join(__dirname, '..', 'preload', 'preload.cjs')
+            preload: PRELOAD_PATH
         }
     };
     if (isMac) {
-        options.titleBarStyle = 'hiddenInset';
-        options.trafficLightPosition = { x: 19, y: 19 };
-        options.vibrancy = 'sidebar';
-    }
-    else if (isWin) {
         options.titleBarStyle = 'hidden';
-        if (useDwmBackdrop) {
-            options.backgroundMaterial = 'mica';
-        }
-        else {
-            options.transparent = true;
-        }
+        options.trafficLightPosition = { x: 19, y: 19 };
     }
     else {
-        options.titleBarStyle = 'hidden';
-        options.titleBarOverlay = {
-            color: '#00000000',
-            symbolColor: nativeTheme.shouldUseDarkColors ? '#ffffff' : '#000000',
-            height: 36
-        };
+        options.frame = false;
+        options.roundedCorners = false;
     }
     mainWindow = new BrowserWindow(options);
+    if (isMac && typeof mainWindow.setWindowButtonVisibility === 'function') {
+        mainWindow.setWindowButtonVisibility(false);
+    }
     if (!isMac && appIcon && !appIcon.isEmpty()) {
         mainWindow.setIcon(appIcon);
     }
-    if (isWin) {
-        applyAcrylic(mainWindow);
-        watchAcrylic(mainWindow);
-        const sendMaxState = () => {
-            try {
-                mainWindow.webContents.send('maximize-state', mainWindow.isMaximized());
-            }
-            catch { }
-        };
-        mainWindow.on('maximize', sendMaxState);
-        mainWindow.on('unmaximize', sendMaxState);
-    }
-    mainWindow.once('ready-to-show', () => {
-        mainWindow.show();
+    const sendWindowState = () => {
+        if (!mainWindow || mainWindow.isDestroyed())
+            return;
+        try {
+            const maximized = mainWindow.isMaximized();
+            const fullscreen = mainWindow.isFullScreen();
+            const alwaysOnTop = mainWindow.isAlwaysOnTop();
+            mainWindow.webContents.send('maximize-state', maximized);
+            mainWindow.webContents.send('window:state-changed', { maximized, fullscreen, alwaysOnTop });
+        }
+        catch { }
+    };
+    mainWindow.on('maximize', sendWindowState);
+    mainWindow.on('unmaximize', sendWindowState);
+    mainWindow.on('enter-full-screen', sendWindowState);
+    mainWindow.on('leave-full-screen', () => {
+        if (isMac && typeof mainWindow.setWindowButtonVisibility === 'function') {
+            mainWindow.setWindowButtonVisibility(false);
+        }
+        sendWindowState();
     });
+    mainWindow.on('always-on-top-changed', sendWindowState);
+    let windowShown = false;
+    const ensureShown = () => {
+        if (windowShown || !mainWindow || mainWindow.isDestroyed()) return;
+        windowShown = true;
+        mainWindow.show();
+        mainWindow.focus();
+    };
+    mainWindow.once('ready-to-show', ensureShown);
+    mainWindow.webContents.once('did-finish-load', ensureShown);
+    setTimeout(ensureShown, 1500);
     function isLyricsFlowOAuthUrl(url) {
         try {
             const u = new URL(url);
@@ -632,6 +659,7 @@ app.whenReady().then(() => {
         callback({ responseHeaders });
     });
     buildMenu();
+    registerSingVocalIpc();
     createWindow();
     // Check initial CLI argument for deep links or local audio files on launch
     const initialUrl = process.argv.find(arg => arg.startsWith('lyricsflow://') || (arg.includes('trylyricsflow.com') && !arg.includes('api.trylyricsflow.com')));
@@ -652,5 +680,198 @@ app.whenReady().then(() => {
     });
 });
 app.on('window-all-closed', () => {
+    disposeVocalWorker();
     app.quit();
 });
+
+// --- Apple Music Sing: Dedicated iGPU ONNX Vocal Separation Worker & IPC ---
+let vocalWorker = null;
+let vocalWorkerReady = false;
+let vocalWorkerProvider = 'uninitialized';
+let vocalChunkSeq = 0;
+const pendingVocalChunks = new Map();
+
+function resolveVocalModelPath(customModelName) {
+    const preferredName = customModelName || 'UVR-MDX-NET-Inst_HQ_3.onnx';
+    const userModelsDir = path.join(app.getPath('userData'), 'models');
+    const userModelPath = path.join(userModelsDir, preferredName);
+    if (fs.existsSync(userModelPath)) return userModelPath;
+
+    const baseDir = app.isPackaged
+        ? path.join(process.resourcesPath, 'models')
+        : path.join(MAIN_FILE_DIR, '../../resources/models');
+    const primaryPath = path.join(baseDir, preferredName);
+    if (fs.existsSync(primaryPath)) return primaryPath;
+    const altPath = path.join(baseDir, 'vocal_model.onnx');
+    if (fs.existsSync(altPath)) return altPath;
+    return app.isPackaged ? userModelPath : primaryPath;
+}
+
+function getVocalWorkerScriptPath() {
+    const builtWorker = path.join(MAIN_FILE_DIR, 'vocalWorker.cjs');
+    if (fs.existsSync(builtWorker)) return builtWorker;
+    return path.join(app.getAppPath(), 'out', 'main', 'vocalWorker.cjs');
+}
+
+function ensureVocalWorker(modelPath) {
+    if (vocalWorker) return vocalWorker;
+    const workerScript = getVocalWorkerScriptPath();
+    vocalWorker = new Worker(workerScript, {
+        workerData: { modelPath }
+    });
+    vocalWorker.on('message', (msg) => {
+        if (msg.type === 'ready') {
+            vocalWorkerReady = true;
+            vocalWorkerProvider = msg.provider || 'cpu';
+            const resolver = pendingVocalChunks.get('__init__');
+            if (resolver) {
+                pendingVocalChunks.delete('__init__');
+                resolver.resolve({ ready: true, provider: vocalWorkerProvider, modelPath: msg.modelPath, isFp16: msg.isFp16 });
+            }
+        } else if (msg.type === 'chunk-result') {
+            const pending = pendingVocalChunks.get(msg.id);
+            if (pending) {
+                pendingVocalChunks.delete(msg.id);
+                pending.resolve({
+                    chunkIndex: msg.chunkIndex,
+                    provider: msg.provider,
+                    instLeft: msg.instLeft,
+                    instRight: msg.instRight
+                });
+            }
+        } else if (msg.type === 'error') {
+            const key = msg.id || '__init__';
+            const pending = pendingVocalChunks.get(key);
+            if (pending) {
+                pendingVocalChunks.delete(key);
+                pending.reject(new Error(msg.message || 'Vocal worker error'));
+            }
+        }
+    });
+    vocalWorker.on('error', (err) => {
+        console.error('[VocalWorker] Error:', err);
+        vocalWorkerReady = false;
+        for (const [, p] of pendingVocalChunks) p.reject(err);
+        pendingVocalChunks.clear();
+        vocalWorker = null;
+    });
+    return vocalWorker;
+}
+
+function disposeVocalWorker() {
+    if (!vocalWorker) return;
+    try {
+        vocalWorker.postMessage({ type: 'dispose' });
+        vocalWorker.terminate();
+    } catch { /* ignore */ }
+    vocalWorker = null;
+    vocalWorkerReady = false;
+    vocalWorkerProvider = 'uninitialized';
+    pendingVocalChunks.clear();
+}
+
+function registerSingVocalIpc() {
+    ipcMain.handle('sing:init', async (_event, options = {}) => {
+        const modelPath = options.modelPath || resolveVocalModelPath(options.modelName);
+        const worker = ensureVocalWorker(modelPath);
+        if (vocalWorkerReady) {
+            return { ready: true, provider: vocalWorkerProvider, modelPath };
+        }
+        return new Promise((resolve) => {
+            pendingVocalChunks.set('__init__', {
+                resolve,
+                reject: (err) => {
+                    // Graceful fallback so UI/DSP still works if .onnx file isn't downloaded yet
+                    resolve({ ready: false, provider: 'fallback-dsp', modelPath, error: err?.message });
+                }
+            });
+            worker.postMessage({ type: 'init', modelPath });
+        });
+    });
+
+    ipcMain.handle('sing:process-chunk', async (_event, payload) => {
+        const modelPath = resolveVocalModelPath();
+        const worker = ensureVocalWorker(modelPath);
+        const id = `chunk-${++vocalChunkSeq}`;
+        const left = payload.left instanceof Float32Array ? payload.left : new Float32Array(payload.left);
+        const right = payload.right instanceof Float32Array ? payload.right : new Float32Array(payload.right);
+
+        return new Promise((resolve, reject) => {
+            pendingVocalChunks.set(id, { resolve, reject });
+            worker.postMessage(
+                {
+                    type: 'process-chunk',
+                    id,
+                    chunkIndex: payload.chunkIndex ?? 0,
+                    sampleRate: payload.sampleRate ?? 44100,
+                    left,
+                    right
+                },
+                [left.buffer, right.buffer]
+            );
+        });
+    });
+
+    ipcMain.handle('sing:status', async () => ({
+        ready: vocalWorkerReady,
+        provider: vocalWorkerProvider,
+        modelPath: resolveVocalModelPath(),
+        modelExists: fs.existsSync(resolveVocalModelPath())
+    }));
+
+    ipcMain.handle('sing:dispose', async () => {
+        disposeVocalWorker();
+        return { disposed: true };
+    });
+
+    ipcMain.handle('sing:download-model', async (event, options = {}) => {
+        const modelUrl = options.url || 'https://huggingface.co/seanghay/uvr_models/resolve/main/UVR-MDX-NET-Inst_HQ_3.onnx';
+        const destPath = resolveVocalModelPath('UVR-MDX-NET-Inst_HQ_3.onnx');
+        await fs.promises.mkdir(path.dirname(destPath), { recursive: true });
+        const tempPath = `${destPath}.download`;
+
+        const resp = await fetch(modelUrl, { redirect: 'follow' });
+        if (!resp.ok || !resp.body) {
+            throw new Error(`Model download failed (HTTP ${resp.status})`);
+        }
+
+        const totalBytes = Number(resp.headers.get('content-length') || 0);
+        let downloadedBytes = 0;
+        const writer = fs.createWriteStream(tempPath);
+        const reader = resp.body.getReader();
+
+        try {
+            while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                writer.write(Buffer.from(value));
+                downloadedBytes += value.byteLength;
+                const percent = totalBytes > 0 ? Math.min(100, Math.round((downloadedBytes / totalBytes) * 100)) : 0;
+                if (!event.sender.isDestroyed()) {
+                    event.sender.send('sing:download-progress', { percent, downloadedBytes, totalBytes });
+                }
+            }
+            await new Promise((resolve, reject) => {
+                writer.on('finish', resolve);
+                writer.on('error', reject);
+                writer.end();
+            });
+            await fs.promises.rename(tempPath, destPath);
+        } catch (err) {
+            writer.destroy();
+            await fs.promises.unlink(tempPath).catch(() => {});
+            throw err;
+        }
+
+        // Re-initialize worker with the newly downloaded model
+        disposeVocalWorker();
+        const worker = ensureVocalWorker(destPath);
+        return new Promise((resolve) => {
+            pendingVocalChunks.set('__init__', {
+                resolve: (info) => resolve({ downloaded: true, ...info }),
+                reject: (err) => resolve({ downloaded: true, ready: false, modelPath: destPath, error: err?.message })
+            });
+            worker.postMessage({ type: 'init', modelPath: destPath });
+        });
+    });
+}
